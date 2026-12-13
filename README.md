@@ -9,7 +9,8 @@ no second copy to drift.
 
 - **Repository root** — the scaffold: `.devcontainer/`, `scripts/`, `mcp/`,
   `opencode.jsonc`, `AGENTS.md`, `justfile`, `tests/`.
-- **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit`.
+- **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit -s <name>`.
+  The offered skills are listed in [`catalog.md`](catalog.md).
   Local skills sit directly under it. Third-party skills this repository uses
   are installed into `.agents/skills/` by `manage-skills` under the policy in
   `skills-policy.jsonc`, with provenance in `skills-lock.json`. The
@@ -38,8 +39,10 @@ drifts.
 ## What a project receives
 
 - `.devcontainer/` — Ubuntu noble base, the `git`, `github-cli`, `node` and
-  `just` features pinned in `devcontainer-lock.json`, one volume for OpenCode
-  state, a post-create hook and a post-start doctor.
+  `just` features pinned in `devcontainer-lock.json`, one per-project volume
+  for OpenCode state (named after the workspace folder, so two projects with
+  the same folder basename share one), a post-create hook and a post-start
+  doctor.
 - `scripts/` — `doctor` (verify and repair), `mcp-sync` and `mcp-check` (one
   source of truth for MCP servers), `skills` (offer the library), `worktree-prune`.
 - `mcp/servers.json` — Context7 and DeepWiki. Linear is deliberately absent.
@@ -54,8 +57,9 @@ drifts.
 # new project
 devcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w path/to/repo
 
-# skills, from anywhere
-npx skills add Th3Un1q3/agent-cockpit
+# skills, from anywhere — name exactly one; a bare `add` inside an agent
+# shell installs the whole library non-interactively
+npx skills add Th3Un1q3/agent-cockpit -s <name>
 
 # skills, inside a cockpit container
 just skills                 # what is offered

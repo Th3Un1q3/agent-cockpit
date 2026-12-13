@@ -4,7 +4,7 @@
   "name": "Agent Cockpit",
   "description": "Dev container for agent-driven work: OpenCode, MCP servers, just recipes, a managed AGENTS.md block and a skill catalogue.",
   "documentationURL": "https://github.com/Th3Un1q3/agent-cockpit",
-  "licenseURL": "https://github.com/Th3Un1q3/agent-cockpit/blob/main/LICENSE",
+  "licenseURL": "https://github.com/Th3Un1q3/agent-cockpit/blob/master/LICENSE",
   "publisher": "Th3Un1q3",
   "keywords": ["agents", "opencode", "mcp", "just"],
   "platforms": ["Any"]

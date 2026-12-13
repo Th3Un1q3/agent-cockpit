@@ -112,4 +112,14 @@ output="$(run_skills notice 2>&1)"
 check "later notice prints a pointer" contains "$output" "just skills"
 check "later notice omits the catalogue" bash -c "! printf '%s' '$output' | grep -q environment-check"
 
+# The catalogue leads with what consumers are offered, not this repo's installs.
+# catalog.md is a repo-root document and never ships in the payload, so these
+# assertions only run where it exists.
+if [ -f "$repo_root/catalog.md" ]; then
+  check "catalogue leads with the offered skills" \
+    bash -c "awk '/^## Offered to consumers/{o=NR} /^## Installed in this repo only/{i=NR} END{exit !(o && i && o<i)}' '$repo_root/catalog.md'"
+  check "offered section lists the authored skills" \
+    bash -c "sed -n '/^## Offered to consumers/,/^## Installed in this repo only/p' '$repo_root/catalog.md' | grep -q 'manage-skills'"
+fi
+
 report

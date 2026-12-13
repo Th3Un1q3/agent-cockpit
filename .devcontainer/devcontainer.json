@@ -21,8 +21,11 @@
   },
   // Sessions and credentials both live in opencode.db, so this volume is
   // per-container and must never be mounted into two containers at once.
+  // The name embeds the workspace folder basename so each project gets its
+  // own volume: two projects sharing a basename share one volume, and a
+  // basename outside [a-zA-Z0-9_.-] is not a valid volume name at all.
   "mounts": [
-    "source=agent-cockpit-opencode-data,target=/home/vscode/.local/share/opencode,type=volume"
+    "source=agent-cockpit-${localWorkspaceFolderBasename}-opencode-data,target=/home/vscode/.local/share/opencode,type=volume"
   ],
   "remoteEnv": {
     "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin:/home/vscode/.opencode/bin"

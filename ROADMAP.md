@@ -49,9 +49,9 @@ machinery:
 | Skills findable in a directory | `skills.sh/Th3Un1q3/agent-cockpit` → 404; GitHub repo has no topics/homepage | #8 |
 | Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit -l` finds 2 skills; `just skills` lists them (1 after #10 removes the placeholder) | — |
 | Catalogue matches what consumers get | `catalog.md` lists ~44; consumers are offered only the authored skills (the rest are dogfooded installs in `.agents/skills/`) | #9 |
-| Template metadata correct | `licenseURL` points at `blob/main/LICENSE` → 404 (default branch is `master`) | #3 |
+| Template metadata correct | `licenseURL` pointed at `blob/main/LICENSE` → 404; fixed to `blob/master/LICENSE` (#3, keeping `master`) | #3 |
 | Reproducible consumer installs | Skills source floats on `master` HEAD; shipped `scripts/skills.mjs` defaults the CLI to `latest` | #6 |
-| Per-project container isolation | Every consumer gets the same hardcoded OpenCode volume name | #4 |
+| Per-project container isolation | Volume name embeds `${localWorkspaceFolderBasename}` (#4); same-basename folders still share one | #4 |
 | Consumer upgrade path | Copied files are frozen at apply time; no story beyond feature upgrades | #11 |
 | Project runtime choice | Node 26 harness only; no companion feature yet | #12 |
 

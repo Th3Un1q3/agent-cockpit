@@ -27,6 +27,10 @@ check "payload has the harness scripts" test -f "$payload/scripts/doctor.mjs"
 check "payload has the test suite" test -f "$payload/tests/run.sh"
 check "payload has the justfile" test -f "$payload/justfile"
 check "payload has the managed AGENTS.md" grep -q 'agent-cockpit:begin' "$payload/AGENTS.md"
+check "template licenseURL targets the default branch" \
+  grep -q 'blob/master/LICENSE' "$payload/devcontainer-template.json"
+check "payload volume is per-project" \
+  grep -Fq 'source=agent-cockpit-${localWorkspaceFolderBasename}-opencode-data' "$payload/.devcontainer/devcontainer.json"
 
 # The three things that must never ship.
 check "payload excludes the skills library" test ! -e "$payload/skills"
