@@ -1,6 +1,6 @@
 {
   "id": "agentic",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "Agent Cockpit",
   "description": "Dev container for agent-driven work: OpenCode, MCP servers, just recipes, a managed AGENTS.md block and a skill catalogue.",
   "documentationURL": "https://github.com/Th3Un1q3/agent-cockpit",
