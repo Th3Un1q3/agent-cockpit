@@ -45,6 +45,10 @@ library of skills it offers.
   `just dist-check` fails when it drifts.
 - **`skills/` is the library, never the payload.** It is installed by the
   projects that need it; the packing list in `tools/dist.mjs` excludes it.
+- **Third-party skills live in `.agents/skills/`**, installed and maintained
+  by `skills/manage-skills` under `skills-policy.jsonc`. Never edit an
+  installed skill in place — capture fixes as patches; authored skills are
+  the ones under `skills/`.
 - **Publish from a built payload**, never from the root:
   `just dist` then
   `devcontainer templates publish -r ghcr.io -n th3un1q3/agent-cockpit ./src`.
@@ -52,3 +56,17 @@ library of skills it offers.
   `just dist-check` proves the payload is current.
 - Decisions and open work are in `ROADMAP.md`; read it before changing the
   container config, the feature set or the skills policy.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues for `Th3Un1q3/agent-cockpit`, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default canonical vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.

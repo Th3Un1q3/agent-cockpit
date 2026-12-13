@@ -10,11 +10,18 @@ no second copy to drift.
 - **Repository root** — the scaffold: `.devcontainer/`, `scripts/`, `mcp/`,
   `opencode.jsonc`, `AGENTS.md`, `justfile`, `tests/`.
 - **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit`.
+  Local skills sit directly under it. Third-party skills this repository uses
+  are installed into `.agents/skills/` by `manage-skills` under the policy in
+  `skills-policy.jsonc`, with provenance in `skills-lock.json` and license
+  notices in `THIRD-PARTY.md`. The `skills` entry in `opencode.jsonc` makes
+  OpenCode index the authored library; installed skills need no entry.
 - **`src/agentic/`** — the publishable payload, **generated** by `just dist`
   from an explicit packing list in `tools/dist.mjs`. Committed, so the
   repository is publishable as-is and the artifact is visible in review;
   `just dist-check` fails when it drifts. Never hand-edit it.
 - **`tools/`** — maintainer only: the payload build and its test. Never shipped.
+- **`.github/workflows/`** — maintainer only: verify on every change, publish
+  on tag. Never shipped.
 
 ## Why the payload is generated
 
@@ -60,9 +67,14 @@ just skills add <name>      # install exactly one
 ```sh
 bash tests/run.sh      # the harness: doctor, MCP, skills, managed block, worktrees
 bash tools/dist.test.sh # the payload: packing list, drift, consumer-shaped run
+just config-check      # devcontainer.json against the vendored spec schema
 just dist              # rebuild src/agentic
 just dist-check        # fail if it is stale
 ```
+
+CI runs all of the above on every branch and pull request, and adds a real
+`devcontainer up` smoke test (`.github/workflows/verify.yml`). A `v*` tag
+publishes to GHCR (`.github/workflows/publish.yml`).
 
 ## Constraints that shape the design
 
@@ -81,5 +93,6 @@ just dist-check        # fail if it is stale
 
 ## Status
 
-Not published yet. `ROADMAP.md` is the work that remains, written for the agent
+Not published yet. CI verifies every branch and pull request; pushing a `v*` tag
+publishes to GHCR. `ROADMAP.md` is the work that remains, written for the agent
 that picks this up next.

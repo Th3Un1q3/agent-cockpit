@@ -20,5 +20,11 @@
         "disabled": false
       }
     }
-  }
+  },
+  // OpenCode scans .agents/skills by default, which is where manage-skills
+  // installs third-party skills. Register skills/ so this repository's own
+  // authored library is discoverable here too; nested SKILL.md files take
+  // their ID from the directory name, and a missing source is ignored, so
+  // the entry is harmless in consumers without an authored library.
+  "skills": ["./skills"]
 }

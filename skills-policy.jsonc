@@ -1,0 +1,32 @@
+{
+  // This repository accepts every shipped manage-skills default except the
+  // recorded audit exceptions below. Each exception names one already
+  // reviewed upstream skill whose audit findings this repository accepts;
+  // remove an entry when upstream resolves the finding. Everything not
+  // listed here is gated at the shipped default (medium and above rejects).
+  "audit": {
+    "exclude": [
+      // Snyk medium (Gen and Socket pass).
+      "mattpocock/skills@ask-matt",
+      "mattpocock/skills@code-review",
+      "mattpocock/skills@grilling",
+      "mattpocock/skills@implement",
+      "mattpocock/skills@implement-spec",
+      "mattpocock/skills@perfect-docs",
+      "mattpocock/skills@retro",
+      "mattpocock/skills@setup-matt-pocock-skills",
+      "mattpocock/skills@setup-ts-deep-modules",
+      "mattpocock/skills@software-factory",
+      "mattpocock/skills@teach",
+      "mattpocock/skills@to-tickets",
+      "mattpocock/skills@triage",
+      "mattpocock/skills@wayfinder",
+      // Snyk high (Gen and Socket pass).
+      "mattpocock/skills@wizard",
+      // Snyk critical, opaque issue counts (Gen passes SAFE, Socket clean).
+      "mattpocock/skills@chief-of-staff",
+      "mattpocock/skills@domain-modeling",
+      "mattpocock/skills@improve-codebase-architecture"
+    ]
+  }
+}

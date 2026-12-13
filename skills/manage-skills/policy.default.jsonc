@@ -1,0 +1,34 @@
+{
+  // Shipped defaults for manage-skills. A project may copy and edit these
+  // values in a root skills-policy.jsonc; objects merge over these defaults
+  // and arrays replace them. Running this skill's init script does the copy.
+  "patchDir": ".skills/patches",
+
+  // Audit gate. Findings at or above maxSeverity reject, as do warn/fail
+  // statuses and any positive alert count, whatever the severity. medium is
+  // the default threshold: medium, high, and critical findings are refused.
+  // Set maxSeverity to "critical" to tolerate medium/high risk findings
+  // that carry no warn/fail status and no alerts.
+  // onUnknown decides what happens when no verdict can be obtained (offline,
+  // private, or unaudited source): "reject" is the safe default; choose
+  // "allow" only deliberately. exclude takes "owner/repo" or
+  // "owner/repo@skill" entries and records deliberate exceptions.
+  "audit": {
+    "maxSeverity": "medium",
+    "onUnknown": "reject",
+    "exclude": []
+  },
+
+  // Source gate. allow lists the GitHub owner/repo pairs permitted as skill
+  // sources; an empty list permits any GitHub source. requirePin demands an
+  // explicit tag or commit on install, so installs are reproducible.
+  "sources": {
+    "allow": [],
+    "requirePin": true
+  },
+
+  // The exact skills CLI version the wrapper invokes. Bump deliberately.
+  "cli": {
+    "version": "1.10.1"
+  }
+}
