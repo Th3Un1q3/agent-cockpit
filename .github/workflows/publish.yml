@@ -1,0 +1,47 @@
+name: publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  publish:
+    name: publish the template
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.42"
+      - name: The tag matches the template version
+        run: |
+          set -eu
+          version="$(node -p "require('./template/devcontainer-template.json').version")"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$version" != "$tag" ]; then
+            echo "template version $version does not match tag $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+      - name: Verify before publishing
+        run: |
+          just dist-check
+          just config-check
+          bash tests/run.sh
+          bash tools/dist.test.sh
+      - name: Publish
+        uses: devcontainers/action@v1
+        with:
+          publish-templates: "true"
+          base-path-to-templates: "./src"
+          oci-registry-for-templates: "ghcr.io"
+          templates-namespace: "th3un1q3/agent-cockpit"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

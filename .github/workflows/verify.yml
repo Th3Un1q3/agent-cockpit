@@ -1,0 +1,71 @@
+name: verify
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    name: harness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.42"
+      - name: The payload is current
+        run: just dist-check
+      - name: devcontainer.json matches the spec
+        run: just config-check
+      - name: Repository tests
+        run: bash tests/run.sh
+      - name: Payload tests
+        run: bash tools/dist.test.sh
+
+  template-smoke:
+    name: template smoke test
+    runs-on: ubuntu-latest
+    needs: harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.42"
+      - name: Install the Dev Containers CLI
+        run: npm install -g @devcontainers/cli@0.92.0
+      - name: Build the payload
+        run: just dist
+      - name: Stage a consumer workspace
+        run: |
+          consumer="$RUNNER_TEMP/consumer"
+          mkdir -p "$consumer"
+          cp -a src/agentic/. "$consumer/"
+          echo "CONSUMER=$consumer" >> "$GITHUB_ENV"
+      - name: Start the container
+        env:
+          # Presence is what doctor verifies; this is not a real Context7 key.
+          CONTEXT7_API_KEY: ci-placeholder
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          devcontainer up --workspace-folder "$CONSUMER" \
+            --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
+            --remote-env GH_TOKEN="$GH_TOKEN"
+      - name: Verify inside the container
+        env:
+          CONTEXT7_API_KEY: ci-placeholder
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          devcontainer exec --workspace-folder "$CONSUMER" \
+            --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
+            --remote-env GH_TOKEN="$GH_TOKEN" \
+            bash -lc 'just doctor --check && just mcp-check && just test'

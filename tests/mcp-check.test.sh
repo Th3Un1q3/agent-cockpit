@@ -29,6 +29,10 @@ JSON
 
 printf 'CONTEXT7_API_KEY=${CONTEXT7_API_KEY}\n' > "$workspace/.env.example"
 
+# Sync and check both validate the referenced credential, so the fixture must
+# provide it rather than depend on the caller's shell.
+export CONTEXT7_API_KEY="test-key-123"
+
 source "$repo_root/tests/lib.sh"
 
 run_sync() {
