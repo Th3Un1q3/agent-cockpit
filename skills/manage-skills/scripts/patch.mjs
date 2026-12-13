@@ -13,7 +13,7 @@ import {
   patchAbsPath, savePatchRegistry, slugifyReason,
 } from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { assertCleanManaged, dirtyPaths, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { assertCleanManaged, dirtyPaths, managedPathsFor, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 
 try {
   main();
@@ -34,7 +34,7 @@ function main() {
   const skillDir = skillDirOf(import.meta.url);
   const loaded = loadPolicy(root, skillDir);
   const registry = loadPatchRegistry(loaded);
-  const managedPaths = [".agents/skills", "skills-lock.json", loaded.policy.patchDir];
+  const managedPaths = managedPathsFor(loaded);
 
   if (subcommand === "list") {
     const [id, ...extra] = args;
@@ -86,10 +86,10 @@ function main() {
       throw new ManageError(`installed skill "${id}" is missing from ${targetRel}`);
     }
 
-    const base = captureBaseTree(id, installed.entry, loaded, registry);
+    const base = captureBaseTree(root, id, installed.entry, loaded, registry);
     let diff;
     try {
-      diff = diffAgainstBase(root, id, base.baseDir);
+      diff = diffAgainstBase(root, id, base.dir);
     } finally {
       base.cleanup();
     }

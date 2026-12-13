@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { ManageError } from "./errors.mjs";
-import { runGit } from "./repo.mjs";
+import { makeScratchDir, runGit } from "./repo.mjs";
 import { runSkills } from "./skills-cli.mjs";
 
 const SKILL_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -158,30 +158,67 @@ export function applyPatchFile(root, absPath, file, reverse = false) {
   applyOrThrow(root, absPath, file, reverse);
 }
 
-// Restore pristine content for one locked skill into a scratch project via a
-// filtered single-entry lock, then apply the already-registered patches so
-// `baseDir` is pristine-plus-patches: the baseline for an incremental diff.
-export function captureBaseTree(id, lockEntry, loadedPolicy, registry) {
-  const scratch = mkdtempSync(join(tmpdir(), "manage-skills-pristine-"));
+// Restore pristine content for one locked skill into a scratch project via
+// a filtered single-entry lock. Returns the skill directory in scratch and
+// a cleanup for the whole scratch tree.
+export function capturePristineTree(root, id, lockEntry, loadedPolicy) {
+  const scratch = makeScratchDir(root, "manage-skills-pristine-");
   try {
     writeFileSync(join(scratch, "skills-lock.json"), `${JSON.stringify({ version: 2, skills: { [id]: lockEntry } }, null, 2)}\n`);
     runSkills(["install", "-a", "opencode", "--force"], { cwd: scratch, version: loadedPolicy.policy.cli.version });
-    const baseDir = join(scratch, ".agents", "skills", id);
-    if (!existsSync(join(baseDir, "SKILL.md"))) {
+    const dir = join(scratch, ".agents", "skills", id);
+    if (!existsSync(join(dir, "SKILL.md"))) {
       throw new ManageError(`pristine restore did not produce skill "${id}"`);
     }
-    const existing = registry.data.patches[id] ?? [];
-    if (existing.length > 0) {
-      spawnSync("git", ["-C", scratch, "init", "-q"], { encoding: "utf8" });
-      for (const entry of existing) {
-        applyOrThrow(scratch, patchAbsPath(loadedPolicy, entry.file), entry.file, false);
-      }
-    }
-    return { baseDir, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
+    return { scratch, dir, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
   } catch (error) {
     rmSync(scratch, { recursive: true, force: true });
     throw error;
   }
+}
+
+// Pristine plus already-registered patches applied in scratch: the baseline
+// for an incremental patch diff.
+export function captureBaseTree(root, id, lockEntry, loadedPolicy, registry) {
+  const pristine = capturePristineTree(root, id, lockEntry, loadedPolicy);
+  try {
+    const existing = registry.data.patches[id] ?? [];
+    if (existing.length > 0) {
+      spawnSync("git", ["-C", pristine.scratch, "init", "-q"], { encoding: "utf8" });
+      for (const entry of existing) {
+        applyOrThrow(pristine.scratch, patchAbsPath(loadedPolicy, entry.file), entry.file, false);
+      }
+    }
+    return pristine;
+  } catch (error) {
+    pristine.cleanup();
+    throw error;
+  }
+}
+
+// Compare two skill trees by relative path and file content. Returns the
+// relative paths that differ or exist on only one side.
+export function compareTrees(leftDir, rightDir) {
+  const snapshot = (dir) => {
+    const map = new Map();
+    const walk = (current, rel) => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+        const childAbs = join(current, entry.name);
+        if (entry.isDirectory()) walk(childAbs, childRel);
+        else if (entry.isFile()) map.set(childRel, createHash("sha256").update(readFileSync(childAbs)).digest("hex"));
+      }
+    };
+    if (existsSync(dir)) walk(dir, "");
+    return map;
+  };
+  const left = snapshot(leftDir);
+  const right = snapshot(rightDir);
+  const differing = [];
+  for (const key of new Set([...left.keys(), ...right.keys()])) {
+    if (left.get(key) !== right.get(key)) differing.push(key);
+  }
+  return differing.sort();
 }
 
 // Unified diff of baseDir -> the edited tree, with paths rewritten to the

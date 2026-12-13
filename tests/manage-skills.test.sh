@@ -282,6 +282,11 @@ cat > "$audit_fixture" <<'JSON'
       "ath": { "risk": "safe", "analyzedAt": "2026-12-12T00:00:00Z" },
       "socket": { "risk": "low", "alerts": 3, "analyzedAt": "2026-12-12T00:00:00Z" },
       "snyk": { "risk": "low", "analyzedAt": "2026-12-12T00:00:00Z" }
+    },
+    "odd-skill": {
+      "ath": { "risk": "unknown", "status": "warn", "analyzedAt": "2026-12-12T00:00:00Z" },
+      "socket": { "risk": "safe", "alerts": 0, "analyzedAt": "2026-12-12T00:00:00Z" },
+      "snyk": { "risk": "low", "analyzedAt": "2026-12-12T00:00:00Z" }
     }
   }
 }
@@ -321,6 +326,9 @@ check "onUnknown allow passes unknown verdicts" test "$audit_exit" = "0"
 output="$(manage "$aroot" audit.mjs acme/skills --skill risky-skill 2>&1)" && audit_exit=0 || audit_exit=$?
 check "audit exclusion passes a flagged skill" test "$audit_exit" = "0"
 check "exclusion is reported" contains "$output" "excluded"
+output="$(manage "$aroot" audit.mjs acme/skills --skill odd-skill 2>&1)" && audit_exit=0 || audit_exit=$?
+check "unknown risk with warn status still rejects" test "$audit_exit" = "1"
+check "unknown-risk warn is reported" contains "$output" "warn"
 
 # === derive / list ===========================================================
 lroot="$(make_repo list-repo)"
@@ -466,6 +474,24 @@ output="$(manage "$droot2" sync.mjs clean-skill 2>&1)" && sync_exit=0 || sync_ex
 check "sync rejects a drifted tree" test "$sync_exit" = "1"
 check "drifted tree is left as committed" contains "$(cat "$droot2/.agents/skills/clean-skill/SKILL.md")" "tampered line"
 
+# Drift outside patch hunks: an extra committed file sync must reject.
+sroot="$(make_repo sync-drift-repo)"
+manage "$sroot" install.mjs acme/skills@v1 --skill clean-skill >/dev/null
+commit_all "$sroot"
+sed -i 's/line two/line two local/' "$sroot/.agents/skills/clean-skill/SKILL.md"
+manage "$sroot" patch.mjs create clean-skill --reason "Local line two" >/dev/null
+commit_all "$sroot"
+printf 'drift\n' > "$sroot/.agents/skills/clean-skill/drift-extra.md"
+commit_all "$sroot"
+output="$(manage "$sroot" sync.mjs clean-skill 2>&1)" && sync_exit=0 || sync_exit=$?
+check "sync rejects drift outside patch hunks" test "$sync_exit" = "1"
+check "outside-hunk drift is reported" contains "$output" "differs from pristine"
+check "outside-hunk drift survives rollback" test -f "$sroot/.agents/skills/clean-skill/drift-extra.md"
+rm "$sroot/.agents/skills/clean-skill/drift-extra.md"
+commit_all "$sroot"
+output="$(manage "$sroot" sync.mjs clean-skill 2>&1)" && sync_exit=0 || sync_exit=$?
+check "sync passes once drift is removed" test "$sync_exit" = "0"
+
 # Binary and authored guards.
 broot="$(make_repo binary-repo)"
 manage "$broot" install.mjs acme/skills@v1 --skill clean-skill >/dev/null
@@ -593,6 +619,12 @@ output="$(manage "$vroot" verify.mjs 2>&1)" && ver_exit=0 || ver_exit=$?
 check "verify rejects a missing license file" test "$ver_exit" = "1"
 check "missing license is reported" contains "$output" "license"
 git -C "$vroot" checkout -- licenses
+
+printf '# Notices\n\nnothing listed here\n' > "$vroot/THIRD-PARTY.md"
+output="$(manage "$vroot" verify.mjs 2>&1)" && ver_exit=0 || ver_exit=$?
+check "verify rejects THIRD-PARTY without the source" test "$ver_exit" = "1"
+check "THIRD-PARTY coverage is reported" contains "$output" "THIRD-PARTY.md does not mention"
+git -C "$vroot" checkout -- THIRD-PARTY.md
 
 sed -i 's/line two local/tampered/' "$vroot/.agents/skills/clean-skill/SKILL.md"
 output="$(manage "$vroot" verify.mjs 2>&1)" && ver_exit=0 || ver_exit=$?

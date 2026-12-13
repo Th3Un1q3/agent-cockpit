@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ManageError, usage } from "./errors.mjs";
 
@@ -80,4 +80,16 @@ export function assertCleanManaged(root, relPaths, context) {
 
 export function rollbackNewPaths(root, relPaths, removePaths = []) {
   rollbackToHead(root, relPaths, removePaths.filter((rel) => !isTrackedInHead(root, rel)));
+}
+
+export function managedPathsFor(loaded) {
+  return [".agents/skills", "skills-lock.json", loaded.policy.patchDir];
+}
+
+// Scratch space lives under the project's .tmp/ (gitignored by the template),
+// never in the OS temp directory.
+export function makeScratchDir(root, prefix) {
+  const base = join(root, ".tmp");
+  mkdirSync(base, { recursive: true });
+  return mkdtempSync(join(base, prefix));
 }

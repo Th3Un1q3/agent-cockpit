@@ -63,12 +63,14 @@ export function evaluateSlug(slugData, slug, ownerRepo, policy) {
   const reasons = [];
   let sawUnknownRisk = false;
   for (const p of providers) {
+    // Status and alerts reject regardless of risk ranking; only the
+    // severity comparison needs a ranked risk value.
+    if (p.status === "warn" || p.status === "fail") reasons.push(`${p.provider} status ${p.status}`);
+    if ((p.alerts ?? 0) > 0) reasons.push(`${p.provider} reports ${p.alerts} alerts`);
     if (!RANK.has(p.risk)) { sawUnknownRisk = true; continue; }
     if (p.risk !== "safe" && RANK.get(p.risk) >= threshold) {
       reasons.push(`${p.provider} risk ${p.risk} is at or above audit.maxSeverity ${policy.audit.maxSeverity}`);
     }
-    if (p.status === "warn" || p.status === "fail") reasons.push(`${p.provider} status ${p.status}`);
-    if ((p.alerts ?? 0) > 0) reasons.push(`${p.provider} reports ${p.alerts} alerts`);
   }
   if (reasons.length > 0) return { slug, verdict: "reject", unknown: false, excluded: false, providers, reasons };
   if (sawUnknownRisk) return unknownResult(slug, providers, policy);

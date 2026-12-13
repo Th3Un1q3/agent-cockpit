@@ -8,7 +8,7 @@ import { evaluateSlugs, fetchAuditData, formatEvaluation } from "./lib/audit.mjs
 import { BUILTIN_IDS, deriveOwnership } from "./lib/derive.mjs";
 import { loadPatchRegistry, replayPatches } from "./lib/patches.mjs";
 import { loadPolicy, sourceAllowed } from "./lib/policy.mjs";
-import { assertCleanManaged, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { assertCleanManaged, managedPathsFor, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 import { listSourceSkills, parseGitHubSource, parseJsonStdout, runSkills } from "./lib/skills-cli.mjs";
 
 main().catch((error) => {
@@ -38,7 +38,7 @@ async function main() {
   const skillDir = skillDirOf(import.meta.url);
   const loaded = loadPolicy(root, skillDir);
   const policy = loaded.policy;
-  const managedPaths = [".agents/skills", "skills-lock.json", policy.patchDir];
+  const managedPaths = managedPathsFor(loaded);
   assertCleanManaged(root, managedPaths, "install");
 
   const sourceArg = positional[0];

@@ -9,8 +9,8 @@ const TOP_KEYS = ["patchDir", "audit", "sources", "cli"];
 const AUDIT_KEYS = ["maxSeverity", "onUnknown", "exclude"];
 const SOURCE_KEYS = ["allow", "requirePin"];
 const CLI_KEYS = ["version"];
-const OWNER_REPO = /^[A-Za-z0-9_.-]+\/(\*|[A-Za-z0-9_.-]+)$/;
-const EXCLUDE_PATTERN = /^[A-Za-z0-9_.-]+\/(\*|[A-Za-z0-9_.-]+)(@.+)?$/;
+const OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const EXCLUDE_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(@(\*|[A-Za-z0-9-]+))?$/;
 
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -122,12 +122,7 @@ export function loadPolicy(root, skillDir) {
 export function sourceAllowed(allow, ownerRepo) {
   if (!allow || allow.length === 0) return true;
   const target = ownerRepo.toLowerCase();
-  return allow.some((entry) => {
-    const pattern = entry.toLowerCase();
-    if (pattern === "*") return true;
-    if (pattern.endsWith("/*")) return target.startsWith(pattern.slice(0, -1));
-    return pattern === target;
-  });
+  return allow.some((entry) => entry.toLowerCase() === target);
 }
 
 export function isAuditExcluded(exclude, ownerRepo, skillSlug) {
@@ -138,12 +133,11 @@ export function isAuditExcluded(exclude, ownerRepo, skillSlug) {
     const entry = raw.trim().toLowerCase();
     const at = entry.indexOf("@");
     if (at === -1) {
-      if (entry === repoLower || entry.endsWith("/*") && repoLower.startsWith(entry.slice(0, -1))) return true;
+      if (entry === repoLower) return true;
     } else if (skillLower !== undefined) {
       const entryRepo = entry.slice(0, at);
       const entrySkill = entry.slice(at + 1);
-      const repoMatches = entryRepo === repoLower || (entryRepo.endsWith("/*") && repoLower.startsWith(entryRepo.slice(0, -1)));
-      if (repoMatches && (entrySkill === "*" || entrySkill === skillLower)) return true;
+      if (entryRepo === repoLower && (entrySkill === "*" || entrySkill === skillLower)) return true;
     }
   }
   return false;

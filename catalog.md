@@ -67,8 +67,9 @@ with the skill's `update`/`sync`/`verify` commands.
 
 Skills are installed per repository, never baked into the image. Adding a local
 skill means adding `skills/<name>/SKILL.md` with `name` and `description` in
-the frontmatter — the CLI requires both. Vendored skills go under
-`skills/installed/<name>/` in the same shape.
+the frontmatter — the CLI requires both. Installed third-party skills live
+under `.agents/skills/<name>/`, managed by `manage-skills`; authored skills
+go under `skills/<name>/` in the same shape.
 
 OpenCode does not scan `skills/` by default, so `opencode.jsonc` registers it
 with `"skills": ["./skills"]`; a nested `SKILL.md` is indexed below a source

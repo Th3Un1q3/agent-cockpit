@@ -1,12 +1,17 @@
 #!/usr/bin/env node
-// Reconstruct installed skills as pristine-plus-patches: every patch must
-// reverse cleanly, then all patches are reapplied in order. Offline.
+// Reconstruct installed skills as pristine-plus-patches: reverse every
+// patch, prove the result equals the pristine lock content restored
+// through the CLI, then reapply the patches. Fails closed on any drift.
 
+import { join } from "node:path";
 import { ManageError, usage } from "./lib/errors.mjs";
 import { deriveOwnership } from "./lib/derive.mjs";
-import { loadPatchRegistry, replayPatches } from "./lib/patches.mjs";
+import {
+  applyPatchFile, capturePristineTree, checkPatch, compareTrees,
+  loadPatchRegistry, patchAbsPath,
+} from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { assertCleanManaged, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { assertCleanManaged, managedPathsFor, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 
 try {
   main();
@@ -35,12 +40,32 @@ function main() {
     }
   }
 
-  const managedPaths = [".agents/skills", "skills-lock.json", loaded.policy.patchDir];
+  const managedPaths = managedPathsFor(loaded);
   assertCleanManaged(root, managedPaths, "sync");
   try {
     for (const id of targets) {
-      const applied = replayPatches(root, id, loaded, registry, "sync");
-      process.stdout.write(`synced ${id} (${applied.length} patch${applied.length === 1 ? "" : "es"})\n`);
+      const entry = derived.installedById.get(id);
+      const patches = registry.data.patches[id] ?? [];
+      for (const patch of [...patches].reverse()) {
+        const abs = patchAbsPath(loaded, patch.file);
+        if (!checkPatch(root, abs, true)) {
+          throw new ManageError(`sync: patch ${patch.file} is not cleanly applied; the tree has drifted from pristine-plus-patches (capture edits with patch create, or restore the committed tree)`);
+        }
+        applyPatchFile(root, abs, patch.file, true);
+      }
+      const pristine = capturePristineTree(root, id, entry.entry, loaded);
+      try {
+        const differing = compareTrees(pristine.dir, join(root, ".agents/skills", id));
+        if (differing.length > 0) {
+          throw new ManageError(`sync: "${id}" differs from pristine lock content outside its patches: ${differing.slice(0, 10).join(", ")}`);
+        }
+      } finally {
+        pristine.cleanup();
+      }
+      for (const patch of patches) {
+        applyPatchFile(root, patchAbsPath(loaded, patch.file), patch.file, false);
+      }
+      process.stdout.write(`synced ${id} (${patches.length} patch${patches.length === 1 ? "" : "es"})\n`);
     }
   } catch (error) {
     rollbackNewPaths(root, managedPaths, []);

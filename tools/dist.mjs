@@ -40,6 +40,9 @@ const PACKED = [
 ];
 const TEMPLATE_METADATA = "template/devcontainer-template.json";
 const OUTPUT = "src/agentic";
+// Files copied with a PACKED directory but not shipped: tests that exercise
+// the skills library, which the payload deliberately excludes.
+const PAYLOAD_EXCLUDE = { tests: ["manage-skills.test.sh"] };
 
 const PROJECT_NOTES = `## Project notes
 
@@ -93,6 +96,9 @@ function build(destination) {
       process.exit(1);
     }
     cpSync(source, join(destination, entry), { recursive: true });
+    for (const excluded of PAYLOAD_EXCLUDE[entry] ?? []) {
+      rmSync(join(destination, entry, excluded), { force: true });
+    }
   }
 
   const metadata = join(root, TEMPLATE_METADATA);

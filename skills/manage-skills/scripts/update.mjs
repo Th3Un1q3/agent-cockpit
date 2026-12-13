@@ -8,7 +8,7 @@ import { evaluateInstalled, formatEvaluation } from "./lib/audit.mjs";
 import { deriveOwnership } from "./lib/derive.mjs";
 import { loadPatchRegistry, replayPatches } from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { assertCleanManaged, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { assertCleanManaged, managedPathsFor, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 import { runSkills } from "./lib/skills-cli.mjs";
 
 main().catch((error) => {
@@ -50,7 +50,7 @@ async function main() {
     throw new ManageError(`audit policy rejects update:\n${rejected.map(formatEvaluation).map((b) => b.split("\n").map((l) => `  ${l}`).join("\n")).join("\n")}`);
   }
 
-  const managedPaths = [".agents/skills", "skills-lock.json", loaded.policy.patchDir];
+  const managedPaths = managedPathsFor(loaded);
   assertCleanManaged(root, managedPaths, "update");
   try {
     runSkills(["update", "-p", "-y", ...targets], { cwd: root, version: loaded.policy.cli.version });

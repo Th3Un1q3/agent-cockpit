@@ -9,7 +9,7 @@ import { ManageError, usage } from "./lib/errors.mjs";
 import { deriveOwnership } from "./lib/derive.mjs";
 import { loadPatchRegistry, savePatchRegistry } from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { assertCleanManaged, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { assertCleanManaged, managedPathsFor, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 import { runSkills } from "./lib/skills-cli.mjs";
 
 try {
@@ -34,7 +34,7 @@ function main() {
   const loaded = loadPolicy(root, skillDir);
   const registry = loadPatchRegistry(loaded);
   const derived = deriveOwnership(root);
-  const managedPaths = [".agents/skills", "skills-lock.json", loaded.policy.patchDir];
+  const managedPaths = managedPathsFor(loaded);
 
   const dropPatches = () => {
     rmSync(join(loaded.patchDirAbs, id), { recursive: true, force: true });

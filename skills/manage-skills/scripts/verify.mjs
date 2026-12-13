@@ -4,15 +4,14 @@
 // notices, pins, authored catalogue, and (with --online) current audits.
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ManageError, usage } from "./lib/errors.mjs";
 import { evaluateInstalled, formatEvaluation } from "./lib/audit.mjs";
 import { AUTHORED_ROOTS, authoredIdSet, deriveOwnership, installedDirIds } from "./lib/derive.mjs";
 import { isBinaryPatchText, listPatchFiles, loadPatchRegistry, patchAbsPath, reverseAppliesCleanly } from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { resolveRoot, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { makeScratchDir, resolveRoot, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 import { listSourceSkills } from "./lib/skills-cli.mjs";
 
 main().catch((error) => {
@@ -95,6 +94,12 @@ async function main() {
   if (sources.length > 0 && !existsSync(join(root, "THIRD-PARTY.md"))) {
     err("missing license notice THIRD-PARTY.md for installed sources");
   }
+  if (sources.length > 0 && existsSync(join(root, "THIRD-PARTY.md"))) {
+    const notices = readFileSync(join(root, "THIRD-PARTY.md"), "utf8");
+    for (const source of sources) {
+      if (!notices.includes(source)) err(`THIRD-PARTY.md does not mention installed source ${source}`);
+    }
+  }
   const licensesDir = join(root, "licenses");
   const licenseFiles = existsSync(licensesDir)
     ? readdirSync(licensesDir).filter((name) => name.endsWith(".txt")).sort()
@@ -119,7 +124,7 @@ async function main() {
   // Authored-only catalogue through the pinned CLI, from a temp tree with
   // no lock: tracked installed skills are excluded by construction.
   const authoredIds = authoredIdSet(derived);
-  const temp = mkdtempSync(join(tmpdir(), "manage-skills-verify-"));
+  const temp = makeScratchDir(root, "manage-skills-verify-");
   try {
     for (const relRoot of AUTHORED_ROOTS) {
       const from = join(root, relRoot);

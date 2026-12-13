@@ -132,10 +132,12 @@ and the reason says why the change exists.
 
 ### Sync and update
 
-`sync.mjs` proves a tree is exactly pristine-plus-patches, offline: every
-patch must reverse-check, then all are reapplied. Drift (manual edits on
-top of a patched tree) fails closed — capture the edit as a patch or
-restore the committed tree.
+`sync.mjs` reconstructs each skill as pristine-plus-patches: every patch
+must reverse-check, the reversed tree must exactly equal the pristine lock
+content restored through the CLI, then all patches are reapplied. Drift —
+including committed edits outside patch hunks — fails closed; capture the
+edit as a patch or restore the committed tree. Capturing pristine content
+fetches the locked commit, so sync needs the CLI (and network) available.
 
 `update.mjs` audits targeted skills first and aborts before the CLI runs
 on any rejection, then updates through the CLI and replays patches
