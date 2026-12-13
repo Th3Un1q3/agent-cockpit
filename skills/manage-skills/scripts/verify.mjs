@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Verify the whole third-party skills arrangement from derived sources:
-// lock vs installed tree, patch registry and replayability, license
-// notices, pins, authored catalogue, and (with --online) current audits.
+// lock vs installed tree, patch registry and replayability, pins,
+// authored catalogue, and (with --online) current audits.
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ManageError, usage } from "./lib/errors.mjs";
 import { evaluateInstalled, formatEvaluation } from "./lib/audit.mjs";
@@ -83,32 +83,6 @@ async function main() {
     if (!reverseAppliesCleanly(root, entry.id, loaded, registry)) {
       err(`patch for "${entry.id}" is not cleanly applied (reverse check failed): ${patches.map((p) => p.file).join(", ")}`);
     }
-  }
-
-  // License notices cover exactly the installed sources.
-  const sources = [...new Set(derived.installed.map((e) => e.source).filter(Boolean))].sort();
-  const licenseExpected = new Map(sources.map((source) => {
-    const [owner, repo] = source.split("/");
-    return [`${owner}-${repo}.txt`, source];
-  }));
-  if (sources.length > 0 && !existsSync(join(root, "THIRD-PARTY.md"))) {
-    err("missing license notice THIRD-PARTY.md for installed sources");
-  }
-  if (sources.length > 0 && existsSync(join(root, "THIRD-PARTY.md"))) {
-    const notices = readFileSync(join(root, "THIRD-PARTY.md"), "utf8");
-    for (const source of sources) {
-      if (!notices.includes(source)) err(`THIRD-PARTY.md does not mention installed source ${source}`);
-    }
-  }
-  const licensesDir = join(root, "licenses");
-  const licenseFiles = existsSync(licensesDir)
-    ? readdirSync(licensesDir).filter((name) => name.endsWith(".txt")).sort()
-    : [];
-  for (const [file, source] of licenseExpected) {
-    if (!licenseFiles.includes(file)) err(`missing license file licenses/${file} for ${source}`);
-  }
-  for (const file of licenseFiles) {
-    if (!licenseExpected.has(file)) err(`orphan license file licenses/${file}`);
   }
 
   // Catalogue mentions every derived skill.

@@ -162,6 +162,24 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "ponytail": {
+      "commit": "4b36f09c2754e7663f93afe1ee8b79b684e59356",
+      "computedHash": "56d72677aca02689ac89bd48734e8c19b40ab86716d1257eaf5f1238b43cda6b",
+      "installMode": "copy",
+      "ref": "v5.4.0",
+      "skillPath": "skills/ponytail/SKILL.md",
+      "source": "DietrichGebert/ponytail",
+      "sourceType": "github"
+    },
+    "ponytail-review": {
+      "commit": "4b36f09c2754e7663f93afe1ee8b79b684e59356",
+      "computedHash": "d3129d8175cfd80911ffae9c0ee8685688a679dbe5c02428fc2bbce6de8e900d",
+      "installMode": "copy",
+      "ref": "v5.4.0",
+      "skillPath": "skills/ponytail-review/SKILL.md",
+      "source": "DietrichGebert/ponytail",
+      "sourceType": "github"
+    },
     "pr": {
       "commit": "7dd7987c1ed67ba8703b93955830fc755546ec21",
       "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861",

@@ -11,12 +11,13 @@ Written here, owned here.
 | Skill | What it does | Use when |
 | --- | --- | --- |
 | `environment-check` | Runs `just doctor`, `just mcp-check` and `just test` in order and maps each failure to its repair. | A session starts, a tool is missing, or the container was just rebuilt. |
-| `manage-skills` | Policy-gated lifecycle for third-party skills: audit, install, update, patch, remove and verify, with ownership derived from the lock file and the tree. | A third-party skill must be installed, audited, patched, updated or removed. |
+| `manage-skills` | Policy-gated lifecycle for third-party skills: find by CLI search or source listing, audit, install, update, patch, remove and verify, with ownership derived from the lock file and the tree. | A third-party skill must be found, installed, audited, patched, updated or removed. |
 
 ## Installed skills
 
-Installed from [mattpocock/skills](https://github.com/mattpocock/skills)
-(MIT — see [`THIRD-PARTY.md`](THIRD-PARTY.md)) into `.agents/skills/` by
+Installed from [mattpocock/skills](https://github.com/mattpocock/skills) and
+[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)
+into `.agents/skills/` by
 `manage-skills` at the commit recorded in `skills-lock.json`. Do not edit
 these in place — capture local fixes as patches with `manage-skills`, and
 put changes worth keeping in a skill of this repository instead. Refresh
@@ -42,6 +43,8 @@ with the skill's `update`/`sync`/`verify` commands.
 | `loop-me` | Grill me about specs for the workflows I want to build, within this workspace. |
 | `migrate-to-shoehorn` | Migrate test files from `as` type assertions to @total-typescript/shoehorn. Use when user mentions shoehorn, wants to replace `as` in tests, or needs partial test data. |
 | `perfect-docs` | The target state for a library's documentation site: quick starts, Learn, Guides and Reference, one home per fact, concepts taught in learning-graph order, every code example checked against the source, every export covered, rigorous cross-links, redirects for every moved URL. Use when writing, restructuring or auditing a docs site, deciding where a piece of documentation belongs, or adding a check that keeps docs true to the code. |
+| `ponytail` | Lazy senior dev mode: the smallest change that fully solves the task, and a reply a busy human understands in one read. Use on any coding task (writing, fixing, refactoring, reviewing, choosing dependencies) and when the user says "ponytail", "be lazy", "simplest solution", "yagni", or complains about over-engineering or bloat. Levels: lite, full (default), ultra. |
+| `ponytail-review` | Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky code tested, is it fast enough, and is every line needed. Reads the connected code, not only the diff. Each finding is explained in plain English. Use for "review this", "code review", "review the last commit", "review my PR", "is this over-engineered", /ponytail-review. |
 | `pr` | Use when writing a PR body. |
 | `prototype` | Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like. |
 | `research` | Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Use when the user wants a topic researched, docs or API facts gathered, or reading legwork delegated to a background agent. |

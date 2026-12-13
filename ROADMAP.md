@@ -78,7 +78,13 @@ These were decided deliberately; changing one is a new conversation.
     wrapper against the root `skills-policy.jsonc` (audit threshold,
     unknown-verdict handling, exclusions, source allowlist, pin
     requirement, exact CLI version); the CLI's own fail-open audit is not
-    the enforcement point.
+    the enforcement point. Finding skills goes through the pinned CLI
+    (`find` search, or listing a named source), never generic web/agent
+    search; search results are discovery only and are installed, pinned,
+    through the wrapper (which audits internally, so a stand-alone audit
+    is a preview or listing, not a required step). License notices are
+    not maintained or verified by the skill — `skills-lock.json` is the
+    provenance record.
 
 ## Alternatives that were checked and rejected
 

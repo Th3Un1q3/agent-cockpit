@@ -26,7 +26,9 @@
       // Snyk critical, opaque issue counts (Gen passes SAFE, Socket clean).
       "mattpocock/skills@chief-of-staff",
       "mattpocock/skills@domain-modeling",
-      "mattpocock/skills@improve-codebase-architecture"
+      "mattpocock/skills@improve-codebase-architecture",
+      // Snyk medium (Gen and Socket pass). Reviewed: single SKILL.md, no scripts.
+      "dietrichgebert/ponytail@ponytail-review"
     ]
   }
 }

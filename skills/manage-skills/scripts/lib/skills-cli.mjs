@@ -84,6 +84,37 @@ export function listSourceSkills(source, { cwd, version }) {
   return skills;
 }
 
+// Parse `find <query>` output: one `<owner/repo>@<slug> <n> installs` line per
+// candidate, each optionally followed by its skills.sh URL line. Headings
+// ("Install with …", "Partial matches …") and the no-results line carry no
+// candidate and are ignored. The `@<slug>` here is the skill slug in the
+// source, not a ref — callers must not feed it to install as a pin.
+export function parseFindOutput(text) {
+  const candidates = [];
+  let current = null;
+  for (const raw of clean(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    const match = line.match(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([A-Za-z0-9_.-]+)(?:\s+(\S+)\s+installs)?$/);
+    if (match) {
+      current = { source: match[1], skill: match[2], installs: match[3] ?? null, url: null };
+      candidates.push(current);
+      continue;
+    }
+    const url = line.match(/^└?\s*(https:\/\/skills\.sh\/(\S+))$/);
+    if (url && current && url[2] === `${current.source}/${current.skill}`) {
+      current.url = url[1];
+    }
+  }
+  return candidates;
+}
+
+export function findSkills(query, { cwd, version, owner }) {
+  const args = ["find", query];
+  if (owner) args.push("--owner", owner);
+  const result = runSkills(args, { cwd, version });
+  return parseFindOutput(result.stdout);
+}
+
 // Normalize the GitHub source forms the wrapper supports to owner/repo plus
 // an optional ref. Returns null for anything that is not a GitHub source.
 export function parseGitHubSource(input) {

@@ -55,10 +55,6 @@ function main() {
       throw error;
     }
     process.stdout.write(`removed ${id} from ${entry.source}\n`);
-    const sourceStillUsed = derived.installed.some((e) => e.id !== id && e.source === entry.source);
-    if (!sourceStillUsed && entry.source) {
-      process.stdout.write(`note: license notice for ${entry.source} may now be orphaned; run verify to check\n`);
-    }
     return;
   }
 

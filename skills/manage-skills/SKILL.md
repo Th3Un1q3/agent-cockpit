@@ -1,6 +1,6 @@
 ---
 name: manage-skills
-description: Manage third-party skills through their full lifecycle with the `skills` CLI (`npx skills`) — initialize project policy, audit a source before installing, install or update skills under that policy, capture local fixes as replayable patches, resync after updates, remove skills, and verify authored versus installed separation. Use when the user asks to install skills from a repository or by name, add a downloaded skill to OpenCode, vendor upstream skills into a project, patch an installed skill so a fix survives updates, or update, restore, remove, or audit installed skills.
+description: Manage third-party skills through their full lifecycle with the `skills` CLI (`npx skills`) — initialize project policy, find skills by searching the CLI catalogue or listing a known repository, audit a source before installing, install or update skills under that policy, capture local fixes as replayable patches, resync after updates, remove skills, and verify authored versus installed separation. Use when the user asks to find or search for a skill, install skills from a third-party Git repository, by name, or from search results, add a downloaded skill to OpenCode, vendor upstream skills into a project, patch an installed skill so a fix survives updates, or update, restore, remove, or audit installed skills.
 ---
 
 # Manage third-party skills
@@ -13,6 +13,7 @@ auditing, and patches. Run every script from this skill's own directory
 
 ```sh
 node <skill-dir>/scripts/init.mjs
+node <skill-dir>/scripts/find.mjs <query...> [--owner <owner>] [--json]
 node <skill-dir>/scripts/install.mjs <owner/repo@<ref>> [--skill <name>...]
 node <skill-dir>/scripts/audit.mjs <owner/repo> [--skill <name>...]
 node <skill-dir>/scripts/update.mjs [<skill>...]
@@ -26,7 +27,8 @@ node <skill-dir>/scripts/verify.mjs [--online] [--json]
 ```
 
 Completion: the named script exits 0 and prints its result line
-(`installed …`, `created …patch`, `synced …`, `verify: ok …`).
+(`found …` candidates as `<owner/repo>@<skill>`, `installed …`,
+`created …patch`, `synced …`, `verify: ok …`).
 
 Requirements: Node 22.20+ and Git. The CLI is always invoked pinned to the
 exact version in policy (default `skills@1.10.1`) with agent-detection
@@ -80,6 +82,56 @@ Run `init.mjs` once per repository (or whenever the policy file is
 deleted). Completion: `skills-policy.jsonc` exists at the project root and
 the patch registry exists, both valid.
 
+### Find a skill
+
+Finding has three entry points, in this order. The first two need no
+search at all; the third is the only search this skill uses.
+
+1. **Already in this repository.** `list.mjs` shows authored and
+   installed skills derived from the lock and the tree. If the skill (or
+   its ID) is already there, stop: reinstalling the same ID from a
+   different source collides, and an authored skill is edited, not
+   installed over.
+2. **A known third-party Git repository.** The user names the source
+   (the wrapper accepts `owner/repo`, a `github.com` URL, or the SSH
+   form). List what it ships by auditing without `--skill` — the wrapper
+   lists the source through the CLI (`add <source> -l`) first, then
+   audits every listed skill:
+
+   ```sh
+   node <skill-dir>/scripts/audit.mjs <owner/repo>[@<tag-or-commit>]
+   ```
+
+   Pick the slug(s) from that listing. Naming a source is not naming a
+   skill: installing without `--skill` installs everything the source
+   ships, so only do that when the whole repository is intended.
+3. **Search by name or capability.** Search only through the pinned CLI
+   — never through generic web/agent search. Web results go stale, may
+   not be in the CLI catalogue, and name pages instead of installable
+   `source@slug` pairs:
+
+   ```sh
+   node <skill-dir>/scripts/find.mjs <query...>
+   node <skill-dir>/scripts/find.mjs code review --owner <owner>
+   node <skill-dir>/scripts/find.mjs <query...> --json
+   ```
+
+   `find.mjs` calls `find <query> [--owner <owner>]` on the pinned CLI
+   with agent variables scrubbed. A query is required (the CLI's
+   no-query form is an interactive tip, useless to an agent);
+   `--owner` restricts results to one GitHub owner. Results print as
+   `<owner/repo>@<skill>` with install counts and the skills.sh URL.
+
+Search is discovery only: it installs nothing, audits nothing, and pins
+nothing. Its `@<skill>` is the skill's slug in that source, **not** a
+ref — do not pass a find result verbatim to `install.mjs`, whose trailing
+`@<ref>` means a tag or commit (see Install).
+
+Completion: a candidate is named as a source-plus-slug pair — from
+`find` output, from the source listing, or already present per `list`.
+No candidate exits 1 (`no skills found …`); broaden the query or drop
+`--owner` and retry rather than falling back to generic search.
+
 ### Audit before you install
 
 `audit.mjs` fetches verdicts itself from the public skills.sh audit
@@ -91,12 +143,43 @@ positive alerts. Unknown verdicts follow `onUnknown`. Excluded skills
 pass with the exclusion reported.
 
 Without `--skill`, the command lists the source through the CLI first.
+`install.mjs` runs this same gate internally before writing, so a
+stand-alone audit is a preview (or the source listing above), never a
+required step before installing.
 
 Completion: every named skill shows `pass`, or the command exits 1 naming
 the rejecting findings (the `details` URL per provider is
 `https://skills.sh/<owner>/<repo>/<skill>/security/<provider>`).
 
 ### Install
+
+Two entry points feed the same gate — a pinned GitHub source plus named
+skill slug(s):
+
+- **From a known third-party Git repository** (Find, path 2): the user
+  already named the source. Install the chosen slug(s) directly —
+  `install.mjs` runs the audit gate itself before writing anything, so
+  a separate audit run is a preview, not a required step (the
+  standalone `audit.mjs` earns its keep only for listing a source).
+- **From search** (Find, path 3): translate the find result. The CLI
+  prints its own hint (`npx skills add <owner/repo@skill>`); never run
+  that verbatim inside an agent — it bypasses this wrapper's pin,
+  allowlist, collision, and audit checks. Instead split the result,
+  resolve a pin, and install through the wrapper:
+
+  ```sh
+  node <skill-dir>/scripts/find.mjs <query...>            # discovery only
+  node <skill-dir>/scripts/install.mjs <owner/repo>@<tag-or-commit> --skill <skill>
+  ```
+
+  Find results carry no ref, so pinning needs one extra step: use the
+  tag or commit the user names, or resolve the source's current
+  tag/HEAD commit and confirm it with the user before installing. With
+  `sources.requirePin` at its default the wrapper rejects an unpinned
+  source rather than guessing. If discovery happened elsewhere (a
+  skills.sh page, a web search the user ran), it only nominates a
+  candidate: confirm it through the CLI — the source listing and the
+  install-time existence check — before trusting it.
 
 ```sh
 node <skill-dir>/scripts/install.mjs <owner/repo>[@<tag-or-commit>] [--skill <name>...]
@@ -111,7 +194,8 @@ replays its patches.
 
 Completion: the lock gained the entries, each `.agents/skills/<id>/SKILL.md`
 exists, and `list` shows the skills as installed. Commit `.agents/skills/`,
-`skills-lock.json`, any patches, and the license notice (see Licenses).
+`skills-lock.json`, and any patches. There are no license-notice steps:
+the lock is the provenance record.
 
 ### Patch an installed skill
 
@@ -160,8 +244,7 @@ deletes its patch directory and registry entries. Authored skills are
 refused (remove them with Git). If a skill was manually removed from the
 lock leaving patches behind, `remove` cleans up the orphan patches.
 
-Completion: folder, lock entry, and patches are gone; `verify` passes
-after any license-notice cleanup it reports.
+Completion: folder, lock entry, and patches are gone; `verify` passes.
 
 ### List and verify
 
@@ -173,28 +256,25 @@ is curated prose, never generated).
 installed tree; pins (lock commits) are present; duplicate authored IDs
 fail; patch registry entries belong to installed skills, files match
 registration exactly with no orphans, every patch is text and reverse-
-applies cleanly; license notices cover exactly the lock's sources; a
-catalogue file, when present, mentions every skill ID; and a temporary
-authored-only tree offers exactly the authored IDs through the pinned
-CLI. `--online` additionally re-checks current audit verdicts against
-policy. Cross-root installed/authored collisions are not verified — they
-are prevented at install time.
+applies cleanly; a catalogue file, when present, mentions every skill
+ID; and a temporary authored-only tree offers exactly the authored IDs
+through the pinned CLI. `--online` additionally re-checks current audit
+verdicts against policy. Cross-root installed/authored collisions are
+not verified — they are prevented at install time.
 
 Completion: `verify: ok` with no errors.
-
-## Licenses
-
-When a source is first installed, add its license text under the project
-`licenses/` directory (named `<owner>-<repo>.txt`) and list the source in
-the root `THIRD-PARTY.md`. Never place license files inside installed
-skill folders — the CLI hash covers folder contents, so anything added
-there reads as local modification forever.
 
 ## Gotchas
 
 - A bare `skills add` inside an agent shell installs the whole source
   non-interactively. The wrapper always pins `-s`, `-a opencode`, `--copy`,
   and `-y`, and scrubs agent variables.
+- `find` output ends with “Install with `npx skills add
+  <owner/repo@skill>`”. That is the CLI talking to a human at a terminal;
+  inside an agent it would skip the pin, allowlist, collision, and audit
+  gates. Translate every find result into `install.mjs` (split
+  source/slug, resolve a pin) instead — and never substitute generic
+  web/agent search for `find` when looking for a skill.
 - The pinned CLI version has sharp edges the wrapper exists to absorb:
   no `--exclude` on `add`, `--json` cannot combine with `--list`, audit is
   advisory and post-install in JSON mode, and `update -y` installs flagged

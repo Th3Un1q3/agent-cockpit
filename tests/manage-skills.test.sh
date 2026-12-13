@@ -27,7 +27,7 @@ const cmd = args[0];
 const rest = args.slice(1);
 const has = (f) => rest.includes(f);
 const flagValues = (f) => rest.flatMap((a, i) => (a === f && rest[i + 1] ? [rest[i + 1]] : []));
-const positional = rest.filter((a, i) => !a.startsWith("-") && rest[i - 1] !== "-s" && rest[i - 1] !== "-a");
+const positional = rest.filter((a, i) => !a.startsWith("-") && rest[i - 1] !== "-s" && rest[i - 1] !== "-a" && rest[i - 1] !== "--owner");
 
 function hashDir(dir) {
   const files = [];
@@ -134,6 +134,33 @@ if (cmd === "add") {
   if (has("--json")) console.log(JSON.stringify(results, null, 2));
   else for (const r of results) console.log(`✓ ${r.name} (copied)`);
   process.exit(selected.length && wanted.length > 0 && results.length !== wanted.filter((w) => w !== "*").length ? 1 : 0);
+}
+if (cmd === "find") {
+  const catalogue = [
+    { source: "acme/skills", skill: "clean-skill", installs: "10" },
+    { source: "acme/skills", skill: "risky-skill", installs: "3" },
+    { source: "other/skills", skill: "clean-skill", installs: "5" },
+    { source: "other/skills", skill: "typescript-review", installs: "7" },
+  ];
+  const owner = flagValues("--owner")[0] || null;
+  const query = positional.join(" ");
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matched = catalogue.filter((c) =>
+    (!owner || c.source.startsWith(`${owner}/`)) &&
+    terms.some((t) => c.skill.includes(t) || c.source.includes(t)));
+  if (matched.length === 0) {
+    console.log(`No skills found for "${query}"`);
+    process.exit(0);
+  }
+  console.log("");
+  console.log("Install with npx skills add <owner/repo@skill>");
+  console.log("");
+  for (const c of matched) {
+    console.log(`${c.source}@${c.skill} ${c.installs} installs`);
+    console.log(`└ https://skills.sh/${c.source}/${c.skill}`);
+    console.log("");
+  }
+  process.exit(0);
 }
 if (cmd === "install") {
   const cwd = process.cwd();
@@ -329,6 +356,35 @@ check "exclusion is reported" contains "$output" "excluded"
 output="$(manage "$aroot" audit.mjs acme/skills --skill odd-skill 2>&1)" && audit_exit=0 || audit_exit=$?
 check "unknown risk with warn status still rejects" test "$audit_exit" = "1"
 check "unknown-risk warn is reported" contains "$output" "warn"
+
+# === find ====================================================================
+froot="$(make_repo find-repo)"
+output="$(manage "$froot" find.mjs clean 2>&1)" && find_exit=0 || find_exit=$?
+check "find passes" test "$find_exit" = "0"
+check "find names the source and slug" contains "$output" "acme/skills@clean-skill"
+check "find reports installs and URL" contains "$output" "https://skills.sh/acme/skills/clean-skill"
+check "find installs nothing" test ! -e "$froot/skills-lock.json"
+
+output="$(manage "$froot" find.mjs clean skill 2>&1)"
+check "find joins a multi-word query" contains "$output" "clean-skill"
+
+output="$(manage "$froot" find.mjs clean --owner other 2>&1)"
+check "find --owner restricts results" contains "$output" "other/skills@clean-skill"
+case "$output" in *acme/skills*) owner_exit=1 ;; *) owner_exit=0 ;; esac
+check "find --owner excludes other owners" test "$owner_exit" = "0"
+
+output="$(manage "$froot" find.mjs clean --json 2>&1)"
+check "find --json echoes the query" contains "$output" '"query": "clean"'
+check "find --json splits source and slug" contains "$output" '"source": "acme/skills"'
+check "find --json carries the slug" contains "$output" '"skill": "clean-skill"'
+check "find --json carries installs" contains "$output" '"installs": "10"'
+
+output="$(manage "$froot" find.mjs 2>&1)" && find_exit=0 || find_exit=$?
+check "find without a query is a usage error" test "$find_exit" = "2"
+
+output="$(manage "$froot" find.mjs zzznonexistent 2>&1)" && find_exit=0 || find_exit=$?
+check "find with no matches rejects" test "$find_exit" = "1"
+check "find with no matches is reported" contains "$output" "no skills found"
 
 # === derive / list ===========================================================
 lroot="$(make_repo list-repo)"
@@ -597,14 +653,12 @@ check "orphan patch directory removed" test ! -e "$oroot/.skills/patches/ghost-s
 
 # === verify ==================================================================
 vroot="$(make_repo verify-repo)"
-mkdir -p "$vroot/skills/local-one" "$vroot/licenses"
+mkdir -p "$vroot/skills/local-one"
 printf -- '---\nname: local-one\ndescription: authored\n---\n' > "$vroot/skills/local-one/SKILL.md"
 manage "$vroot" install.mjs acme/skills@v1 --skill clean-skill >/dev/null
 commit_all "$vroot"
 sed -i 's/line two/line two local/' "$vroot/.agents/skills/clean-skill/SKILL.md"
 manage "$vroot" patch.mjs create clean-skill --reason "Local line two" >/dev/null
-printf '# Third party notices\n\nacme/skills (MIT)\n' > "$vroot/THIRD-PARTY.md"
-printf 'MIT License\n\nCopyright acme\n' > "$vroot/licenses/acme-skills.txt"
 printf '# Skills\n\n- `local-one` authored\n- `clean-skill` installed\n' > "$vroot/catalog.md"
 commit_all "$vroot"
 
@@ -613,18 +667,6 @@ check "verify passes on a coherent tree" test "$ver_exit" = "0"
 check "verify reports ok" contains "$output" "ok"
 output="$(manage "$vroot" verify.mjs --json 2>&1)"
 check "verify --json reports ok" contains "$output" '"ok": true'
-
-rm "$vroot/licenses/acme-skills.txt"
-output="$(manage "$vroot" verify.mjs 2>&1)" && ver_exit=0 || ver_exit=$?
-check "verify rejects a missing license file" test "$ver_exit" = "1"
-check "missing license is reported" contains "$output" "license"
-git -C "$vroot" checkout -- licenses
-
-printf '# Notices\n\nnothing listed here\n' > "$vroot/THIRD-PARTY.md"
-output="$(manage "$vroot" verify.mjs 2>&1)" && ver_exit=0 || ver_exit=$?
-check "verify rejects THIRD-PARTY without the source" test "$ver_exit" = "1"
-check "THIRD-PARTY coverage is reported" contains "$output" "THIRD-PARTY.md does not mention"
-git -C "$vroot" checkout -- THIRD-PARTY.md
 
 sed -i 's/line two local/tampered/' "$vroot/.agents/skills/clean-skill/SKILL.md"
 output="$(manage "$vroot" verify.mjs 2>&1)" && ver_exit=0 || ver_exit=$?

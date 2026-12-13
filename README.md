@@ -12,9 +12,9 @@ no second copy to drift.
 - **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit`.
   Local skills sit directly under it. Third-party skills this repository uses
   are installed into `.agents/skills/` by `manage-skills` under the policy in
-  `skills-policy.jsonc`, with provenance in `skills-lock.json` and license
-  notices in `THIRD-PARTY.md`. The `skills` entry in `opencode.jsonc` makes
-  OpenCode index the authored library; installed skills need no entry.
+  `skills-policy.jsonc`, with provenance in `skills-lock.json`. The
+  `skills` entry in `opencode.jsonc` makes OpenCode index the authored
+  library; installed skills need no entry.
 - **`src/agentic/`** — the publishable payload, **generated** by `just dist`
   from an explicit packing list in `tools/dist.mjs`. Committed, so the
   repository is publishable as-is and the artifact is visible in review;
