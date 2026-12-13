@@ -1,0 +1,21 @@
+# Git client behaviour for the dev container.
+#
+# Included from ~/.gitconfig by .devcontainer/hooks/post-create.sh, so it applies
+# to every repository in the container and survives a rebuild. `just doctor`
+# verifies the include and restores it. Values live here, not in a setup script.
+
+[init]
+	defaultBranch = main
+[fetch]
+	prune = true
+[pull]
+	rebase = true
+[rebase]
+	autoStash = true
+	updateRefs = true
+[branch]
+	autoSetupRebase = always
+[merge]
+	conflictStyle = zdiff3
+[push]
+	autoSetupRemote = true

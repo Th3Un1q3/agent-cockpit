@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"
+
+workspace="$tmp/workspace"
+home="$tmp/home"
+fakebin="$tmp/bin"
+install_log="$tmp/install.log"
+cleanup() {
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+mkdir -p "$workspace/mcp" "$workspace/scripts" "$workspace/.devcontainer" "$home" "$fakebin"
+
+cp "$repo_root/justfile" "$workspace/justfile"
+cp "$repo_root/.devcontainer/gitconfig" "$workspace/.devcontainer/gitconfig"
+cp "$repo_root/AGENTS.md" "$workspace/AGENTS.md"
+cp "$repo_root/mcp/servers.json" "$workspace/mcp/servers.json"
+cp "$repo_root/.env.example" "$workspace/.env.example"
+for script in doctor.mjs mcp-check.mjs mcp-check-lib.mjs mcp-lib.mjs mcp-sync.mjs agents-block.mjs; do
+  cp "$repo_root/scripts/$script" "$workspace/scripts/$script"
+done
+
+source "$repo_root/tests/lib.sh"
+
+ln -s "$(command -v node)" "$fakebin/node"
+ln -s "$(command -v just)" "$fakebin/just"
+ln -s "$(command -v git)" "$fakebin/git"
+ln -s /bin/bash "$fakebin/bash"
+ln -s /bin/sh "$fakebin/sh"
+
+cat > "$fakebin/gh" <<'SH'
+#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo "gh version 9.9.9 (test)"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "status" ]; then exit 0; fi
+exit 0
+SH
+
+cat > "$fakebin/curl" <<'SH'
+#!/usr/bin/env bash
+url=""
+for argument in "$@"; do url="$argument"; done
+if [ -n "${DOCTOR_INSTALL_LOG:-}" ]; then echo "$url" >> "$DOCTOR_INSTALL_LOG"; fi
+case "$url" in
+  *opencode.ai*)
+    mkdir -p "$HOME/.opencode/bin"
+    printf '%s\n' '#!/usr/bin/env bash' 'echo "opencode v9.9.9 (installed)"' \
+      > "$HOME/.opencode/bin/opencode"
+    chmod +x "$HOME/.opencode/bin/opencode"
+    ;;
+esac
+SH
+
+chmod +x "$fakebin/gh" "$fakebin/curl"
+
+safe_path="$fakebin:/usr/local/bin:/usr/bin:/bin"
+
+run_doctor() {
+  ( cd "$workspace" && HOME="$home" PATH="$safe_path" \
+      CONTEXT7_API_KEY="test-key-123" DOCTOR_INSTALL_LOG="$install_log" \
+      node "$workspace/scripts/doctor.mjs" "$workspace" "$@" )
+}
+
+# --version is the cheap smoke test the container start relies on.
+check "version is printed" contains "$(node "$workspace/scripts/doctor.mjs" --version)" "doctor 1."
+
+# A fresh workspace reports exactly what is missing, and --check changes nothing.
+set +e
+output="$(run_doctor --check 2>&1)"
+status=$?
+set -e
+check "check mode exits non-zero with actions" test "$status" -ne 0
+check "check names the container tool install" contains "$output" "tool.opencode"
+check "check names the missing .env" contains "$output" "config.env"
+check "check names the git include" contains "$output" "config.git"
+check "check writes no .env" test ! -e "$workspace/.env"
+
+# A real run repairs everything it owns.
+output="$(run_doctor 2>&1)"
+check "open code is installed into the user prefix" test -x "$home/.opencode/bin/opencode"
+check "installer was invoked" contains "$(cat "$install_log")" "opencode.ai"
+check ".env is created from the example" test -f "$workspace/.env"
+check "git config is wired" grep -q "gitconfig" "$home/.gitconfig"
+check "ownership directories exist" test -d "$home/.local/share/opencode"
+check "mcp config is generated" test -f "$workspace/opencode.jsonc"
+
+set +e
+output="$(run_doctor --check 2>&1)"
+status=$?
+set -e
+check "check mode passes after repair" test "$status" -eq 0
+check "quiet mode prints no ok lines" bash -c \
+  "! HOME='$home' PATH='$safe_path' CONTEXT7_API_KEY=test-key-123 node '$workspace/scripts/doctor.mjs' '$workspace' --check --quiet | grep -q 'ok '"
+
+# The managed block is repaired in place, and user content survives.
+python3 - "$workspace/AGENTS.md" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+start = text.index("<!-- agent-cockpit:begin -->")
+end = text.index("<!-- agent-cockpit:end -->")
+open(path, "w").write(text[:start] + "<!-- agent-cockpit:begin -->\nstale\n" + text[end:])
+PY
+printf '\n## Project notes\n\nKeep me.\n' >> "$workspace/AGENTS.md"
+
+run_doctor >/dev/null 2>&1 || true
+check "doctor rewrites a stale managed block" grep -q 'Use `just` for everything' "$workspace/AGENTS.md"
+check "doctor keeps user content" grep -q 'Keep me.' "$workspace/AGENTS.md"
+check "doctor is idempotent on the block" \
+  bash -c "! HOME='$home' PATH='$safe_path' CONTEXT7_API_KEY=test-key-123 node '$workspace/scripts/doctor.mjs' '$workspace' --check --quiet | grep -q agent.agents"
+
+report

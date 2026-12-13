@@ -1,0 +1,41 @@
+{
+  "name": "agent cockpit",
+  "image": "mcr.microsoft.com/devcontainers/base:noble",
+  // The harness toolchain is always Node, whatever the project runtime is:
+  // doctor, mcp-sync, mcp-check and skills are Node scripts. A project runtime
+  // belongs in this list, not in the base image. The template cannot add a
+  // feature conditionally (options are string substitution only), so a runtime
+  // choice needs the companion feature described in ROADMAP.md.
+  "features": {
+    "ghcr.io/devcontainers/features/git:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers/features/node:2.1.2": {
+      "version": "26"
+    },
+    "ghcr.io/jsburckhardt/devcontainer-features/just:1": {}
+  },
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "8gb",
+    "storage": "32gb"
+  },
+  // Sessions and credentials both live in opencode.db, so this volume is
+  // per-container and must never be mounted into two containers at once.
+  "mounts": [
+    "source=agent-cockpit-opencode-data,target=/home/vscode/.local/share/opencode,type=volume"
+  ],
+  "remoteEnv": {
+    "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin:/home/vscode/.opencode/bin"
+  },
+  "postCreateCommand": "bash .devcontainer/hooks/post-create.sh",
+  "postStartCommand": "bash -c 'just doctor --quiet || true; just skills notice || true'",
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "remote.autoForwardPorts": true,
+        "remote.restoreForwardedPorts": true
+      }
+    }
+  }
+}

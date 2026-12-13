@@ -1,0 +1,85 @@
+# agent-cockpit
+
+A dev container for agent-driven work — published as a dev container template —
+plus the skill library that environment offers.
+
+This repository **runs in the container it publishes**: the root is the scaffold,
+so the configuration used here is the configuration a project receives. There is
+no second copy to drift.
+
+- **Repository root** — the scaffold: `.devcontainer/`, `scripts/`, `mcp/`,
+  `opencode.jsonc`, `AGENTS.md`, `justfile`, `tests/`.
+- **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit`.
+- **`src/agentic/`** — the publishable payload, **generated** by `just dist`
+  from an explicit packing list in `tools/dist.mjs`. Committed, so the
+  repository is publishable as-is and the artifact is visible in review;
+  `just dist-check` fails when it drifts. Never hand-edit it.
+- **`tools/`** — maintainer only: the payload build and its test. Never shipped.
+
+## Why the payload is generated
+
+`devcontainer.json` has no inheritance field — the spec's schemas (`devContainer.base`,
+`devContainer`) contain no `extends`, `include` or `inherit` — so a repository
+cannot point at another config file. A template also packages every file in its
+folder, so publishing from the root would ship `skills/` into every consumer.
+
+Both constraints are satisfied by one move: the root is the source, and `dist`
+copies the consumer-relevant files into `src/agentic/`. The packing list is the
+only thing that decides what ships, and `just dist-check` fails when the payload
+drifts.
+
+## What a project receives
+
+- `.devcontainer/` — Ubuntu noble base, the `git`, `github-cli`, `node` and
+  `just` features pinned in `devcontainer-lock.json`, one volume for OpenCode
+  state, a post-create hook and a post-start doctor.
+- `scripts/` — `doctor` (verify and repair), `mcp-sync` and `mcp-check` (one
+  source of truth for MCP servers), `skills` (offer the library), `worktree-prune`.
+- `mcp/servers.json` — Context7 and DeepWiki. Linear is deliberately absent.
+- `opencode.jsonc` — generated MCP section; the rest is yours to edit.
+- `AGENTS.md` — a managed block that states the world model, the `just` contract
+  and the `.tmp/` rule. `just doctor` rewrites the block; text below it is yours.
+- `justfile`, `tests/`, `.env.example`, `.gitignore`.
+
+## Using it
+
+```sh
+# new project
+devcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w path/to/repo
+
+# skills, from anywhere
+npx skills add Th3Un1q3/agent-cockpit
+
+# skills, inside a cockpit container
+just skills                 # what is offered
+just skills add <name>      # install exactly one
+```
+
+## Working on it
+
+```sh
+bash tests/run.sh      # the harness: doctor, MCP, skills, managed block, worktrees
+bash tools/dist.test.sh # the payload: packing list, drift, consumer-shaped run
+just dist              # rebuild src/agentic
+just dist-check        # fail if it is stale
+```
+
+## Constraints that shape the design
+
+- A template copies files **once**; `templates apply` overwrites an existing
+  `.devcontainer/devcontainer.json` and there is no upgrade path for what it
+  wrote. `devcontainer upgrade` moves **features only** (with the lockfile).
+  Corrections to copied files therefore belong to the consuming repository.
+- A feature cannot write the workspace: it is a build-time layer. Anything in
+  the repository — scripts, `AGENTS.md`, `opencode.jsonc` — must come from the
+  template.
+- Template options are string substitution only, so a runtime choice needs a
+  companion feature; see `ROADMAP.md`.
+- Skills are installed per repository and never pre-installed. `npx skills add`
+  installs *everything* when it detects an agent session, so `scripts/skills.mjs`
+  scrubs the agent variables and always passes `-s`.
+
+## Status
+
+Not published yet. `ROADMAP.md` is the work that remains, written for the agent
+that picks this up next.

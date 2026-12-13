@@ -1,0 +1,7 @@
+# Repository-local scratch.
+.env
+.tmp/
+
+# The library is installed by the projects that use it, not by itself.
+.agents/
+skills-lock.json
