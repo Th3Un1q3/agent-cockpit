@@ -1,0 +1,174 @@
+name: release
+
+# Autonomous release: a template version change landing on master (or a
+# manual dispatch) tags, publishes and releases in this single run.
+# A workflow-created tag would not trigger publish.yml (workflow-token
+# events do not start new runs), so publishing happens here via the shared
+# publish-template core rather than by reacting to the tag.
+#
+# Decision logic lives in tools/release-decision.mjs and is unit-tested by
+# tools/release-decision.test.sh; this workflow only gathers its inputs.
+
+on:
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Decide and verify, but tag/publish/release nothing"
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: decide
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      decision: ${{ steps.decide.outputs.decision }}
+      reason: ${{ steps.decide.outputs.reason }}
+      tag: ${{ steps.decide.outputs.tag }}
+      skip_tag: ${{ steps.decide.outputs.skip_tag }}
+      dry_run: ${{ steps.decide.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run the release decision
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          git fetch --tags --force --quiet
+          args=(--repo . --trigger "${{ github.event_name }}")
+          if [ "${{ github.event_name }}" = "push" ]; then
+            before="${{ github.event.before }}"
+            if [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ]; then
+              before_version="$(git show "$before:template/devcontainer-template.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).version))")"
+              args+=(--before-version "$before_version")
+            fi
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          releases="$(gh release list --limit 100 --json tagName --jq '[.[].tagName]|join(",")' 2>/dev/null || true)"
+          if [ -n "$releases" ]; then
+            args+=(--releases "$releases")
+          fi
+          node tools/release-decision.mjs "${args[@]}" | tee "$RUNNER_TEMP/decision.txt"
+          code="${PIPESTATUS[0]}"
+          while IFS='=' read -r key value; do
+            if [ -n "$key" ]; then echo "$key=$value" >> "$GITHUB_OUTPUT"; fi
+          done < "$RUNNER_TEMP/decision.txt"
+          exit "$code"
+      - name: Summarize the decision
+        if: ${{ !cancelled() }}
+        env:
+          DECISION: ${{ steps.decide.outputs.decision }}
+          REASON: ${{ steps.decide.outputs.reason }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          DRY_RUN: ${{ steps.decide.outputs.dry_run }}
+        run: |
+          {
+            echo "## Release decision"
+            echo ""
+            echo "- decision: \`$DECISION\`"
+            echo "- reason: $REASON"
+            echo "- tag: \`$TAG\`"
+            echo "- dry_run: \`$DRY_RUN\`"
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "- mutating steps are skipped (dry run)"
+            fi
+            echo "- first publish? Confirm the GHCR package is public afterwards (one-time manual check)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: verify before release
+    needs: decide
+    if: ${{ needs.decide.outputs.decision == 'release' || needs.decide.outputs.decision == 'resume' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.42"
+      - name: Verify
+        run: |
+          just dist-check
+          just config-check
+          bash tests/run.sh
+          bash tools/dist.test.sh
+          bash tools/release-decision.test.sh
+
+  tag:
+    name: create the tag
+    needs: [decide, verify]
+    if: ${{ needs.decide.outputs.decision == 'release' && needs.decide.outputs.skip_tag == 'false' && needs.decide.outputs.dry_run == 'false' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag and push
+        env:
+          TAG: ${{ needs.decide.outputs.tag }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+
+  publish:
+    name: publish the template
+    needs: [decide, verify, tag]
+    if: ${{ always() && (needs.decide.outputs.decision == 'release' || needs.decide.outputs.decision == 'resume') && needs.decide.outputs.dry_run == 'false' && (needs.tag.result == 'success' || needs.tag.result == 'skipped') && needs.verify.result == 'success' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-template.yml
+    with:
+      tag: ${{ needs.decide.outputs.tag }}
+
+  release:
+    name: create the GitHub release
+    needs: [decide, publish]
+    if: ${{ always() && (needs.decide.outputs.decision == 'release' || needs.decide.outputs.decision == 'resume') && needs.decide.outputs.dry_run == 'false' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the release with generated notes and install instructions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.decide.outputs.tag }}
+        run: |
+          set -eu
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "release $TAG already exists"
+            exit 0
+          fi
+          notes="$(gh api -X POST "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="$TAG" --jq .body 2>/dev/null || true)"
+          if [ -z "$notes" ]; then
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
+          else
+            body="$(printf '%s\n\n## Install\n\n```sh\ndevcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w path/to/repo\n```\n' "$notes")"
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --notes "$body"
+          fi

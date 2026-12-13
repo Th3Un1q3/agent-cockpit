@@ -28,6 +28,8 @@ jobs:
         run: bash tests/run.sh
       - name: Payload tests
         run: bash tools/dist.test.sh
+      - name: Release decision tests
+        run: bash tools/release-decision.test.sh
 
   template-smoke:
     name: template smoke test

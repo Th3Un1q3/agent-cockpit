@@ -176,9 +176,13 @@ blocking edges encode the sequence.
   devcontainer exec --workspace-folder . just test
   ```
 
-  Record the applied command in the release notes (manual GitHub release for
-  v0.1.0) and update README Status. Tags are immutable: a failed publish fixes
-  forward with a patch bump, never a moved tag.
+  Record the applied command in the release notes and update README Status.
+  Tags are immutable: a failed publish fixes forward with a patch bump, never
+  a moved tag. The tag/release mechanics are now autonomous per #18
+  (`.github/workflows/release.yml`: version change on `master` or manual
+  dispatch — dry-run first — tags, publishes and releases in one run; the
+  `v*` tag path in `publish.yml` remains as the manual fallback). #5 now
+  reduces to running that first dispatch and the clean-room acceptance above.
 - **#7 Post-publish acceptance CI** (blocked by #5). Report-only for v1
   (manual + nightly triggers; gating revisited once a prior version exists).
   `verify.yml` already runs

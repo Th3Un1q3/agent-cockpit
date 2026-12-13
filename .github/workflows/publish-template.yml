@@ -1,0 +1,53 @@
+name: publish-template
+
+# Reusable publish core shared by the tag-triggered path (publish.yml) and
+# the autonomous release path (release.yml), so both publish identically.
+# Caller grants contents: read and packages: write.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+jobs:
+  publish:
+    name: publish the template
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.42"
+      - name: The tag matches the template version
+        run: |
+          set -eu
+          version="$(node -p "require('./template/devcontainer-template.json').version")"
+          tag="${{ inputs.tag }}"
+          tag="${tag#v}"
+          if [ "$version" != "$tag" ]; then
+            echo "template version $version does not match tag ${{ inputs.tag }}" >&2
+            exit 1
+          fi
+      - name: Verify before publishing
+        run: |
+          just dist-check
+          just config-check
+          bash tests/run.sh
+          bash tools/dist.test.sh
+          bash tools/release-decision.test.sh
+      - name: Publish
+        uses: devcontainers/action@v1
+        with:
+          publish-templates: "true"
+          base-path-to-templates: "./src"
+          oci-registry-for-templates: "ghcr.io"
+          templates-namespace: "th3un1q3/agent-cockpit"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

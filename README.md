@@ -78,8 +78,11 @@ just dist-check        # fail if it is stale
 ```
 
 CI runs all of the above on every branch and pull request, and adds a real
-`devcontainer up` smoke test (`.github/workflows/verify.yml`). A `v*` tag
-publishes to GHCR (`.github/workflows/publish.yml`).
+`devcontainer up` smoke test (`.github/workflows/verify.yml`). Bumping the
+template version on `master` releases autonomously — tag, GHCR publish and
+GitHub release in one run (`.github/workflows/release.yml`, decision logic in
+`tools/release-decision.mjs`); pushing a `v*` tag publishes manually
+(`.github/workflows/publish.yml`).
 
 ## Constraints that shape the design
 
