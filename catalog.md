@@ -1,6 +1,6 @@
 # Skills
 
-This repository offers **2 skills** to consumers — the ones in the first
+This repository offers **1 skill** to consumers — the one in the first
 section below, which is exactly what `npx skills add Th3Un1q3/agent-cockpit -l`
 lists and what `just skills` prints inside a cockpit container. Install one
 by name (`just skills add <name>`, or `npx skills add Th3Un1q3/agent-cockpit
@@ -14,8 +14,7 @@ Written here, owned here.
 
 | Skill | What it does | Use when |
 | --- | --- | --- |
-| `environment-check` | Runs `just doctor`, `just mcp-check` and `just test` in order and maps each failure to its repair. | A session starts, a tool is missing, or the container was just rebuilt. |
-| `manage-skills` | Policy-gated lifecycle for third-party skills: find by CLI search or source listing, audit, install, update, patch, remove and verify, with ownership derived from the lock file and the tree. | A third-party skill must be found, installed, audited, patched, updated or removed. |
+| `manage-skills` | Policy-gated lifecycle for third-party skills: find by CLI search or source listing, audit, install, update, patch, remove and verify, with ownership derived from the lock file and the tree. Run its `init` once per repo to scaffold the policy file. | A third-party skill must be found, installed, audited, patched, updated or removed. |
 
 ## Installed in this repo only — not offered to consumers
 

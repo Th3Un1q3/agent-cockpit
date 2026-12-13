@@ -9,7 +9,7 @@ up; every claim below was checked against `@devcontainers/cli` 0.92.0 and
 
 Verified locally, without Docker:
 
-- `bash tests/run.sh` — 244 assertions across 8 files, all passing. This runs
+- `bash tests/run.sh` — 245 assertions across 8 files, all passing. This runs
   *inside the repository's own container* in normal use: the root is the
   scaffold, so the cockpit dogfoods exactly what it publishes.
 - `bash tools/dist.test.sh` — 22 assertions: the packing list, drift detection,
@@ -221,10 +221,10 @@ blocking edges encode the sequence.
   a hosted page is revisited only once the offered library outgrows a screen.
   No promotion workflow: third-party skills become offerable only via
   deliberate, provenance-recorded copies (see #10).
-- **#10 Authored library: remove the placeholder, grow by nomination**
-  (blocked by #9). `skills/environment-check` was a placeholder sample and is
-  **deleted** — skill dir, catalogue row, this file's mention, test fixture
-  retargeted to `manage-skills`, payload regenerated — before #8's install.
+- **#10 Authored library: remove the placeholder, grow by nomination.** The
+  placeholder sample skill is **deleted** — skill dir, catalogue row, this
+  file's mention, test fixture retargeted to `manage-skills`, payload
+  regenerated — before #8's install.
   `manage-skills` is unchanged (its per-repo `init` prerequisite gets
   documented), so the library launches thin with that one skill.
   Replacement skills are maintainer-nominated (open on #10; audit →

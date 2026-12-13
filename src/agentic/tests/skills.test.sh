@@ -32,10 +32,10 @@ case " $* " in
 │
 ◇  Available Skills
 │
-│    environment-check
+│    manage-skills
 │
-│      Verify the container is healthy before starting,
-│      and says so in one line.
+│      Manage third-party skills through their full lifecycle with
+│      the skills CLI — initialize project policy, and more.
 │
 │    other-skill
 │
@@ -74,9 +74,9 @@ skills_entry() {
 }
 
 output="$(run_skills list 2>&1)"
-check "list names a skill" contains "$output" "environment-check"
-check "list shows the description" contains "$output" "Verify the container is healthy"
-check "list joins a wrapped description" contains "$output" "starting, and says so in one line."
+check "list names a skill" contains "$output" "manage-skills"
+check "list shows the description" contains "$output" "Manage third-party skills through their full lifecycle with"
+check "list joins a wrapped description" contains "$output" "the skills CLI — initialize project policy, and more."
 check "list ignores the footer tip" bash -c "! grep -q 'Tip:' <<< \"\$1\"" _ "$output"
 check "list counts only real skills" contains "$output" "offers 2 skills"
 check "list shows the install hint" contains "$output" "just skills add"
@@ -84,10 +84,10 @@ check "list never installs" test ! -d "$root/.agents"
 check "list passes -l to the CLI" contains "$(cat "$log")" "add Th3Un1q3/agent-cockpit -l"
 
 : > "$log"
-output="$(run_skills add environment-check 2>&1)"
-check "add installs the named skill" test -f "$root/.agents/skills/environment-check/SKILL.md"
-check "add reports success" contains "$output" "Installed environment-check"
-check "add always names one skill" contains "$(cat "$log")" "-s environment-check"
+output="$(run_skills add manage-skills 2>&1)"
+check "add installs the named skill" test -f "$root/.agents/skills/manage-skills/SKILL.md"
+check "add reports success" contains "$output" "Installed manage-skills"
+check "add always names one skill" contains "$(cat "$log")" "-s manage-skills"
 check "add is non-interactive" contains "$(cat "$log")" "--yes"
 
 : > "$log"
@@ -107,10 +107,10 @@ check "agent variables are scrubbed" contains "$(cat "$log")" "OPENCODE=unset AI
 # The catalogue is printed once per container, then replaced by a pointer.
 rm -f "$home/.local/state/agent-cockpit/skills-notice"
 output="$(run_skills notice 2>&1)"
-check "first notice prints the catalogue" contains "$output" "environment-check"
+check "first notice prints the catalogue" contains "$output" "manage-skills"
 output="$(run_skills notice 2>&1)"
 check "later notice prints a pointer" contains "$output" "just skills"
-check "later notice omits the catalogue" bash -c "! printf '%s' '$output' | grep -q environment-check"
+check "later notice omits the catalogue" bash -c "! printf '%s' '$output' | grep -q manage-skills"
 
 # The catalogue leads with what consumers are offered, not this repo's installs.
 # catalog.md is a repo-root document and never ships in the payload, so these
@@ -127,18 +127,20 @@ catalogue_leads_with_offered_skills() {
   [ -n "$offered_line" ] && [ -n "$installed_line" ] && [ "$offered_line" -lt "$installed_line" ]
 }
 catalogue_offers_each_authored_skill_once() {
-  # The authored skills today; #10 updates this list when it removes
-  # environment-check.
   local section id count
   section="$(catalogue_section)"
-  for id in environment-check manage-skills; do
+  for id in manage-skills; do
     count="$(printf '%s\n' "$section" | grep -oF "\`$id\`" | wc -l)"
     [ "$count" -eq 1 ] || return 1
   done
 }
+catalogue_does_not_offer_the_placeholder_skill() {
+  ! catalogue_section | grep -q 'environment-check'
+}
 if [ -f "$repo_root/catalog.md" ]; then
   check "catalogue leads with the offered skills" catalogue_leads_with_offered_skills
   check "offered section lists each authored skill once" catalogue_offers_each_authored_skill_once
+  check "placeholder skill is not offered" catalogue_does_not_offer_the_placeholder_skill
 fi
 
 report
