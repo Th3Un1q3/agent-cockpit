@@ -115,11 +115,30 @@ check "later notice omits the catalogue" bash -c "! printf '%s' '$output' | grep
 # The catalogue leads with what consumers are offered, not this repo's installs.
 # catalog.md is a repo-root document and never ships in the payload, so these
 # assertions only run where it exists.
+offered_heading='## Offered to consumers'
+installed_heading='## Installed in this repo only'
+catalogue_section() {
+  sed -n "/^${offered_heading}/,/^${installed_heading}/p" "$repo_root/catalog.md"
+}
+catalogue_leads_with_offered_skills() {
+  local offered_line installed_line
+  offered_line="$(grep -nF "$offered_heading" "$repo_root/catalog.md" | head -1 | cut -d: -f1)"
+  installed_line="$(grep -nF "$installed_heading" "$repo_root/catalog.md" | head -1 | cut -d: -f1)"
+  [ -n "$offered_line" ] && [ -n "$installed_line" ] && [ "$offered_line" -lt "$installed_line" ]
+}
+catalogue_offers_each_authored_skill_once() {
+  # The authored skills today; #10 updates this list when it removes
+  # environment-check.
+  local section id count
+  section="$(catalogue_section)"
+  for id in environment-check manage-skills; do
+    count="$(printf '%s\n' "$section" | grep -oF "\`$id\`" | wc -l)"
+    [ "$count" -eq 1 ] || return 1
+  done
+}
 if [ -f "$repo_root/catalog.md" ]; then
-  check "catalogue leads with the offered skills" \
-    bash -c "awk '/^## Offered to consumers/{o=NR} /^## Installed in this repo only/{i=NR} END{exit !(o && i && o<i)}' '$repo_root/catalog.md'"
-  check "offered section lists the authored skills" \
-    bash -c "sed -n '/^## Offered to consumers/,/^## Installed in this repo only/p' '$repo_root/catalog.md' | grep -q 'manage-skills'"
+  check "catalogue leads with the offered skills" catalogue_leads_with_offered_skills
+  check "offered section lists each authored skill once" catalogue_offers_each_authored_skill_once
 fi
 
 report

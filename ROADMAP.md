@@ -9,10 +9,10 @@ up; every claim below was checked against `@devcontainers/cli` 0.92.0 and
 
 Verified locally, without Docker:
 
-- `bash tests/run.sh` — 242 assertions across 8 files, all passing. This runs
+- `bash tests/run.sh` — 244 assertions across 8 files, all passing. This runs
   *inside the repository's own container* in normal use: the root is the
   scaffold, so the cockpit dogfoods exactly what it publishes.
-- `bash tools/dist.test.sh` — 20 assertions: the packing list, drift detection,
+- `bash tools/dist.test.sh` — 22 assertions: the packing list, drift detection,
   and the payload's own suite run from a consumer-shaped tree.
 - `.devcontainer/devcontainer.json` validates against the schema vendored in
   `tools/schemas/devContainer.base.schema.json` (draft 2019-09) via
@@ -49,7 +49,7 @@ machinery:
 | Skills findable in a directory | `skills.sh/Th3Un1q3/agent-cockpit` → 404; GitHub repo has no topics/homepage | #8 |
 | Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit -l` finds 2 skills; `just skills` lists them (1 after #10 removes the placeholder) | — |
 | Catalogue matches what consumers get | `catalog.md` lists ~44; consumers are offered only the authored skills (the rest are dogfooded installs in `.agents/skills/`) | #9 |
-| Template metadata correct | `licenseURL` pointed at `blob/main/LICENSE` → 404; fixed to `blob/master/LICENSE` (#3, keeping `master`) | #3 |
+| Template metadata correct | `licenseURL` targeted the wrong branch and 404'd; fixed to the `master` LICENSE URL (#3, keeping `master`) | #3 |
 | Reproducible consumer installs | Skills source floats on `master` HEAD; shipped `scripts/skills.mjs` defaults the CLI to `latest` | #6 |
 | Per-project container isolation | Volume name embeds `${localWorkspaceFolderBasename}` (#4); same-basename folders still share one | #4 |
 | Consumer upgrade path | Copied files are frozen at apply time; no story beyond feature upgrades | #11 |
@@ -143,12 +143,13 @@ blocking edges encode the sequence.
 
 ### Phase 0 — decide before first publish (no upgrade path afterwards)
 
-- **#3 Fix template metadata / default branch.** `licenseURL` targets `main`
-  (404) while the default branch is `master`. Decided: keep `master` (skills.sh
-  indexing is telemetry-driven and branch-agnostic), fix the URLs, and audit
-  every `main` reference — first Phase-0 change, URL-only (picker-copy polish
-  rides with #5 if at all). Bundle GitHub topics/homepage/description in the
-  same batch for human discoverability.
+- **#3 Fix template metadata / default branch.** `licenseURL` targeted the
+  wrong branch while the default branch is `master`. Decided: keep `master`
+  (skills.sh indexing is telemetry-driven and branch-agnostic), fix the URLs,
+  and audit every `main` reference — first Phase-0 change, URL-only
+  (picker-copy polish rides with #5 if at all). Bundle
+  GitHub topics/homepage/description in the same batch for human
+  discoverability.
 - **#4 Parameterise the per-project OpenCode volume.** Every consumer gets
   `agent-cockpit-opencode-data`; two projects on one host would share sessions
   and credentials. Decided: `${localWorkspaceFolderBasename}` substitution

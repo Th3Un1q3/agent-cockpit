@@ -40,9 +40,10 @@ drifts.
 
 - `.devcontainer/` — Ubuntu noble base, the `git`, `github-cli`, `node` and
   `just` features pinned in `devcontainer-lock.json`, one per-project volume
-  for OpenCode state (named after the workspace folder, so two projects with
-  the same folder basename share one), a post-create hook and a post-start
-  doctor.
+  for OpenCode state (named after the workspace folder basename, so two
+  projects with the same basename share one volume — and folder names that
+  are not valid volume names, e.g. containing spaces or `@`, fail), a
+  post-create hook and a post-start doctor.
 - `scripts/` — `doctor` (verify and repair), `mcp-sync` and `mcp-check` (one
   source of truth for MCP servers), `skills` (offer the library), `worktree-prune`.
 - `mcp/servers.json` — Context7 and DeepWiki. Linear is deliberately absent.
