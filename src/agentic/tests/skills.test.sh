@@ -127,20 +127,19 @@ catalogue_leads_with_offered_skills() {
   [ -n "$offered_line" ] && [ -n "$installed_line" ] && [ "$offered_line" -lt "$installed_line" ]
 }
 catalogue_offers_each_authored_skill_once() {
-  local section id count
-  section="$(catalogue_section)"
-  for id in manage-skills; do
-    count="$(printf '%s\n' "$section" | grep -oF "\`$id\`" | wc -l)"
-    [ "$count" -eq 1 ] || return 1
-  done
+  # Must cover exactly the authored skills in skills/; extend this when a
+  # nominated skill (#10) joins the library.
+  local count
+  count="$(catalogue_section | grep -oF '`manage-skills`' | wc -l)"
+  [ "$count" -eq 1 ]
 }
-catalogue_does_not_offer_the_placeholder_skill() {
+catalogue_does_not_offer_environment_check() {
   ! catalogue_section | grep -q 'environment-check'
 }
 if [ -f "$repo_root/catalog.md" ]; then
   check "catalogue leads with the offered skills" catalogue_leads_with_offered_skills
   check "offered section lists each authored skill once" catalogue_offers_each_authored_skill_once
-  check "placeholder skill is not offered" catalogue_does_not_offer_the_placeholder_skill
+  check "placeholder skill is not offered" catalogue_does_not_offer_environment_check
 fi
 
 report

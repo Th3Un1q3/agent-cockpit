@@ -49,8 +49,8 @@ machinery:
 | --- | --- | --- |
 | Template installable by anybody | GHCR `th3un1q3/agent-cockpit/agentic` → 401 anonymously; package never published | #5 |
 | Published-OCI flow (`templates apply` from GHCR) proven | Only the local-copy smoke test has run | #5, #7 |
-| Skills findable in a directory | `skills.sh/Th3Un1q3/agent-cockpit` → 404; GitHub repo has no topics/homepage | #8 |
-| Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit -l` finds 2 skills; `just skills` lists them (1 after #10 removes the placeholder) | — |
+| Skills findable in a directory | `skills.sh/Th3Un1q3/agent-cockpit` → 404 (indexing pending #8); GitHub topics/homepage set (#3) | #8 |
+| Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit -l` finds 1 skill (`manage-skills`); `just skills` lists it | — |
 | Catalogue matches what consumers get | `catalog.md` lists ~44; consumers are offered only the authored skills (the rest are dogfooded installs in `.agents/skills/`) | #9 |
 | Template metadata correct | `licenseURL` targeted the wrong branch and 404'd; fixed to the `master` LICENSE URL (#3, keeping `master`) | #3 |
 | Reproducible consumer installs | Skills source floats on `master` HEAD; shipped `scripts/skills.mjs` defaults the CLI to `latest` | #6 |

@@ -11,6 +11,8 @@ no second copy to drift.
   `opencode.jsonc`, `AGENTS.md`, `justfile`, `tests/`.
 - **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit -s <name>`.
   The offered skills are listed in [`catalog.md`](catalog.md).
+  `manage-skills` scaffolds per-repo policy via its own `init` — run it once
+  per repo after installing the skill.
   Local skills sit directly under it. Third-party skills this repository uses
   are installed into `.agents/skills/` by `manage-skills` under the policy in
   `skills-policy.jsonc`, with provenance in `skills-lock.json`. The
