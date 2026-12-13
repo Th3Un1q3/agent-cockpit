@@ -104,6 +104,9 @@ commit on `master` — landing the bump is the release act.
 
 ## Status
 
-Not published yet. CI verifies every branch and pull request; pushing a `v*` tag
-publishes to GHCR. `ROADMAP.md` is the work that remains, written for the agent
-that picks this up next.
+Published: v0.1.1 is the latest release at
+`ghcr.io/th3un1q3/agent-cockpit/agentic` (anonymously pullable). Landing a
+template version bump on `master` releases autonomously (tag, GHCR publish
+and GitHub release in one run); pushing a `v*` tag also publishes manually.
+CI verifies every branch and pull request. `ROADMAP.md` is the work that
+remains, written for the agent that picks this up next.
