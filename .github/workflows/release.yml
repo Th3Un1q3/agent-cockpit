@@ -37,6 +37,7 @@ jobs:
       reason: ${{ steps.decide.outputs.reason }}
       tag: ${{ steps.decide.outputs.tag }}
       skip_tag: ${{ steps.decide.outputs.skip_tag }}
+      proceed: ${{ steps.decide.outputs.proceed }}
       dry_run: ${{ steps.decide.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +64,9 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             args+=(--dry-run)
           fi
-          releases="$(gh release list --limit 100 --json tagName --jq '[.[].tagName]|join(",")' 2>/dev/null || true)"
+          # Fail closed: if the release listing fails, abort rather than
+          # risk republishing an already-released version as a resume.
+          releases="$(gh release list --limit 100 --json tagName --jq '[.[].tagName]|join(",")')"
           if [ -n "$releases" ]; then
             args+=(--releases "$releases")
           fi
@@ -79,6 +82,7 @@ jobs:
           DECISION: ${{ steps.decide.outputs.decision }}
           REASON: ${{ steps.decide.outputs.reason }}
           TAG: ${{ steps.decide.outputs.tag }}
+          SKIP_TAG: ${{ steps.decide.outputs.skip_tag }}
           DRY_RUN: ${{ steps.decide.outputs.dry_run }}
         run: |
           {
@@ -88,39 +92,41 @@ jobs:
             echo "- reason: $REASON"
             echo "- tag: \`$TAG\`"
             echo "- dry_run: \`$DRY_RUN\`"
-            if [ "$DRY_RUN" = "true" ]; then
-              echo "- mutating steps are skipped (dry run)"
+            echo "- intended actions:"
+            if [ "$DECISION" = "release" ] || [ "$DECISION" = "resume" ]; then
+              if [ "$SKIP_TAG" = "false" ]; then
+                echo "  - create and push tag \`$TAG\`"
+              else
+                echo "  - tag \`$TAG\` already exists; skip creation"
+              fi
+              echo "  - publish template $TAG to ghcr.io/th3un1q3/agent-cockpit/agentic"
+              echo "  - create GitHub release $TAG with generated notes and install instructions"
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "  - (dry run: none of the above mutates anything)"
+              fi
+            else
+              echo "  - none"
             fi
-            echo "- first publish? Confirm the GHCR package is public afterwards (one-time manual check)."
           } >> "$GITHUB_STEP_SUMMARY"
 
   verify:
     name: verify before release
     needs: decide
-    if: ${{ needs.decide.outputs.decision == 'release' || needs.decide.outputs.decision == 'resume' }}
+    if: ${{ needs.decide.outputs.proceed == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - uses: extractions/setup-just@v4
-        with:
-          just-version: "1.42"
       - name: Verify
-        run: |
-          just dist-check
-          just config-check
-          bash tests/run.sh
-          bash tools/dist.test.sh
-          bash tools/release-decision.test.sh
+        uses: ./.github/actions/verify
+        with:
+          include_decision_tests: "true"
 
   tag:
     name: create the tag
     needs: [decide, verify]
-    if: ${{ needs.decide.outputs.decision == 'release' && needs.decide.outputs.skip_tag == 'false' && needs.decide.outputs.dry_run == 'false' }}
+    if: ${{ needs.decide.outputs.proceed == 'true' && needs.decide.outputs.skip_tag == 'false' && needs.decide.outputs.dry_run == 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -139,7 +145,7 @@ jobs:
   publish:
     name: publish the template
     needs: [decide, verify, tag]
-    if: ${{ always() && (needs.decide.outputs.decision == 'release' || needs.decide.outputs.decision == 'resume') && needs.decide.outputs.dry_run == 'false' && (needs.tag.result == 'success' || needs.tag.result == 'skipped') && needs.verify.result == 'success' }}
+    if: ${{ always() && needs.decide.outputs.proceed == 'true' && needs.decide.outputs.dry_run == 'false' && (needs.tag.result == 'success' || needs.tag.result == 'skipped') && needs.verify.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -150,7 +156,7 @@ jobs:
   release:
     name: create the GitHub release
     needs: [decide, publish]
-    if: ${{ always() && (needs.decide.outputs.decision == 'release' || needs.decide.outputs.decision == 'resume') && needs.decide.outputs.dry_run == 'false' && needs.publish.result == 'success' }}
+    if: ${{ always() && needs.decide.outputs.proceed == 'true' && needs.decide.outputs.dry_run == 'false' && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -165,10 +171,22 @@ jobs:
             echo "release $TAG already exists"
             exit 0
           fi
+          trailer="$(printf '\n## Install %s\n\n```sh\ndevcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w path/to/repo\n```\n' "$TAG")"
           notes="$(gh api -X POST "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="$TAG" --jq .body 2>/dev/null || true)"
           if [ -z "$notes" ]; then
+            # Fallback still carries the trailer: create generated, then append.
             gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
+            existing="$(gh release view "$TAG" --repo "${{ github.repository }}" --json body --jq .body)"
+            gh release edit "$TAG" --repo "${{ github.repository }}" --notes "$(printf '%s\n%s' "$existing" "$trailer")"
           else
-            body="$(printf '%s\n\n## Install\n\n```sh\ndevcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w path/to/repo\n```\n' "$notes")"
-            gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --notes "$body"
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --notes "$(printf '%s\n%s' "$notes" "$trailer")"
           fi
+      - name: Summarize the release
+        env:
+          TAG: ${{ needs.decide.outputs.tag }}
+        run: |
+          {
+            echo "## Released $TAG"
+            echo ""
+            echo "- First publish? Confirm the GHCR package is public (one-time manual check)."
+          } >> "$GITHUB_STEP_SUMMARY"

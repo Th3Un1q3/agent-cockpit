@@ -26,22 +26,18 @@ jobs:
         with:
           just-version: "1.42"
       - name: The tag matches the template version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -eu
           version="$(node -p "require('./template/devcontainer-template.json').version")"
-          tag="${{ inputs.tag }}"
-          tag="${tag#v}"
+          tag="${INPUT_TAG#v}"
           if [ "$version" != "$tag" ]; then
-            echo "template version $version does not match tag ${{ inputs.tag }}" >&2
+            echo "template version $version does not match tag $INPUT_TAG" >&2
             exit 1
           fi
       - name: Verify before publishing
-        run: |
-          just dist-check
-          just config-check
-          bash tests/run.sh
-          bash tools/dist.test.sh
-          bash tools/release-decision.test.sh
+        uses: ./.github/actions/verify
       - name: Publish
         uses: devcontainers/action@v1
         with:

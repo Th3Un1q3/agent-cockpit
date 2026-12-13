@@ -82,7 +82,8 @@ CI runs all of the above on every branch and pull request, and adds a real
 template version on `master` releases autonomously — tag, GHCR publish and
 GitHub release in one run (`.github/workflows/release.yml`, decision logic in
 `tools/release-decision.mjs`); pushing a `v*` tag publishes manually
-(`.github/workflows/publish.yml`).
+(`.github/workflows/publish.yml`). Bump the template version in its own
+commit on `master` — landing the bump is the release act.
 
 ## Constraints that shape the design
 

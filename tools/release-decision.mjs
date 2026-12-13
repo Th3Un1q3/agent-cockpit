@@ -5,8 +5,9 @@
 // verdicts. It mutates nothing.
 //
 // Output is key=value lines on stdout: decision, reason, tag, skip_tag,
-// dry_run. Exit 1 only for a refused release (the workflow should fail
-// loudly); noop, release and resume all exit 0.
+// proceed, dry_run. Exit 1 only for a refused release (the workflow should
+// fail loudly); noop, release and resume all exit 0. `proceed` is true only
+// for release/resume, so workflow conditions branch on one boolean.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -18,7 +19,10 @@ const flag = (name) => {
   return index === -1 ? "" : (args[index + 1] ?? "");
 };
 const repo = flag("--repo") || ".";
-const trigger = flag("--trigger") || "push";
+// The workflow passes the raw GitHub event name; normalize its dialect
+// (`workflow_dispatch` is `dispatch`) so callers cannot drift apart.
+const triggerFlag = flag("--trigger") || "push";
+const trigger = triggerFlag === "workflow_dispatch" ? "dispatch" : triggerFlag;
 const beforeVersion = flag("--before-version");
 const releases = flag("--releases").split(",").map((s) => s.trim()).filter(Boolean);
 const dryRun = args.includes("--dry-run");
@@ -30,6 +34,7 @@ function verdict(decision, reason, tag = "", skipTag = false) {
       `reason=${reason}`,
       `tag=${tag}`,
       `skip_tag=${skipTag}`,
+      `proceed=${decision === "release" || decision === "resume"}`,
       `dry_run=${dryRun}`,
       "",
     ].join("\n"),

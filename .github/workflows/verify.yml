@@ -14,22 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Repository verification
+        uses: ./.github/actions/verify
         with:
-          node-version: "22"
-      - uses: extractions/setup-just@v4
-        with:
-          just-version: "1.42"
-      - name: The payload is current
-        run: just dist-check
-      - name: devcontainer.json matches the spec
-        run: just config-check
-      - name: Repository tests
-        run: bash tests/run.sh
-      - name: Payload tests
-        run: bash tools/dist.test.sh
-      - name: Release decision tests
-        run: bash tools/release-decision.test.sh
+          include_decision_tests: "true"
 
   template-smoke:
     name: template smoke test

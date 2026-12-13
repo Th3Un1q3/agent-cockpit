@@ -1,0 +1,32 @@
+name: Verify
+description: >-
+  Toolchain plus the repository verification harness shared by verify,
+  release and publish workflows. The release-decision tests are opt-in so
+  the manual tag-publish path keeps exactly its original gate.
+
+inputs:
+  include_decision_tests:
+    description: "Also run tools/release-decision.test.sh"
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - uses: extractions/setup-just@v4
+      with:
+        just-version: "1.42"
+    - name: Verify
+      shell: bash
+      run: |
+        just dist-check
+        just config-check
+        bash tests/run.sh
+        bash tools/dist.test.sh
+    - name: Release decision tests
+      if: ${{ inputs.include_decision_tests == 'true' }}
+      shell: bash
+      run: bash tools/release-decision.test.sh

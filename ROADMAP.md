@@ -14,6 +14,8 @@ Verified locally, without Docker:
   scaffold, so the cockpit dogfoods exactly what it publishes.
 - `bash tools/dist.test.sh` — 22 assertions: the packing list, drift detection,
   and the payload's own suite run from a consumer-shaped tree.
+- `bash tools/release-decision.test.sh` — 21 assertions: the autonomous
+  release verdicts (release / resume / noop / refuse) over fixture repos.
 - `.devcontainer/devcontainer.json` validates against the schema vendored in
   `tools/schemas/devContainer.base.schema.json` (draft 2019-09) via
   `just config-check`.
@@ -27,7 +29,8 @@ Verified locally, without Docker:
 Verified in CI on `master` (run 49128554608, 2026-12-13; both jobs green):
 
 - `.github/workflows/verify.yml` — harness (`just dist-check`, `just
-  config-check`, `bash tests/run.sh`, `bash tools/dist.test.sh`) **and** the
+  config-check`, `bash tests/run.sh`, `bash tools/dist.test.sh`,
+  `bash tools/release-decision.test.sh`) **and** the
   Docker template smoke test: `src/agentic/` copied to a clean workspace,
   `devcontainer up`, then `just doctor --check`, `just mcp-check`, `just test`
   inside. This proves a *local copy* of the payload works.
