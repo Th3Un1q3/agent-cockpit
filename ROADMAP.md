@@ -24,19 +24,41 @@ Verified locally, without Docker:
 - `scripts/agents-block.mjs` rewrites the `AGENTS.md` block idempotently and
   keeps everything outside the markers.
 
-Not verifiable here — there is no Docker daemon and no `devcontainer` binary in
-the container:
+Verified in CI on `master` (run 49128554608, 2026-12-13; both jobs green):
 
-- `devcontainer up` on the template.
-- `devcontainer templates metadata` / `publish`. `metadata` only accepts a
-  published identifier (`ghcr.io/<owner>/<repo>/<id>`), and local paths fail
-  path validation.
-- `devcontainer read-configuration` exits 1 without Docker.
-- Both workflows. `.github/workflows/verify.yml` runs the harness, `just
-  dist-check`, `just config-check` and the Docker template smoke test on every
-  branch and pull request; `.github/workflows/publish.yml` verifies the tag and
-  publishes with `devcontainers/action@v1` on `v*`. The first real run is their
-  proof.
+- `.github/workflows/verify.yml` — harness (`just dist-check`, `just
+  config-check`, `bash tests/run.sh`, `bash tools/dist.test.sh`) **and** the
+  Docker template smoke test: `src/agentic/` copied to a clean workspace,
+  `devcontainer up`, then `just doctor --check`, `just mcp-check`, `just test`
+  inside. This proves a *local copy* of the payload works.
+- There is still no Docker daemon and no `devcontainer` binary in this
+  container, so `devcontainer templates metadata` / `publish` and
+  `read-configuration` remain unverifiable here. `metadata` only accepts a
+  published identifier (`ghcr.io/<owner>/<repo>/<id>`); local paths fail path
+  validation.
+- `.github/workflows/publish.yml` has still never run: it verifies the tag and
+  publishes with `devcontainers/action@v1` on `v*`, and no `v*` tag exists.
+
+Verified externally (2026-12-13) — the gaps that remain are distribution, not
+machinery:
+
+| Desired | Current | Issue |
+| --- | --- | --- |
+| Template installable by anybody | GHCR `th3un1q3/agent-cockpit/agentic` → 401 anonymously; package never published | #5 |
+| Published-OCI flow (`templates apply` from GHCR) proven | Only the local-copy smoke test has run | #5, #7 |
+| Skills findable in a directory | `skills.sh/Th3Un1q3/agent-cockpit` → 404; GitHub repo has no topics/homepage | #8 |
+| Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit -l` finds 2 skills; `just skills` lists them (1 after #10 removes the placeholder) | — |
+| Catalogue matches what consumers get | `catalog.md` lists ~44; consumers are offered only the authored skills (the rest are dogfooded installs in `.agents/skills/`) | #9 |
+| Template metadata correct | `licenseURL` points at `blob/main/LICENSE` → 404 (default branch is `master`) | #3 |
+| Reproducible consumer installs | Skills source floats on `master` HEAD; shipped `scripts/skills.mjs` defaults the CLI to `latest` | #6 |
+| Per-project container isolation | Every consumer gets the same hardcoded OpenCode volume name | #4 |
+| Consumer upgrade path | Copied files are frozen at apply time; no story beyond feature upgrades | #11 |
+| Project runtime choice | Node 26 harness only; no companion feature yet | #12 |
+
+Epic tracking all of the above: #2. Decisions were recorded by grilling on
+2026-12-13 (see each issue's "Decisions recorded" section): #3/#4/#9 are
+`ready-for-agent`, #5 is `ready-for-human`, and the rest remain draft features
+to be refined before labelling.
 
 ## Do not relitigate
 
@@ -86,6 +108,12 @@ These were decided deliberately; changing one is a new conversation.
     not maintained or verified by the skill — `skills-lock.json` is the
     provenance record.
 
+Two decisions were flagged for review and settled by grilling on 2026-12-13:
+the fixed OpenCode volume name implied by #3's "per-container" rule is
+parameterised per project (#4, before first publish, because there is no
+upgrade path), and the frozen-copy consequences of #2/#3 for existing
+consumers get a read-only drift report (#11).
+
 ## Alternatives that were checked and rejected
 
 Do not re-litigate these either; each was verified against `@devcontainers/cli`
@@ -108,84 +136,123 @@ regardless and `dist` is what keeps the two views identical.
 
 ## Tasks
 
-### 1. Publish the template
+The work below is filed as draft issues under epic #2. Each issue is a feature
+draft with provisional acceptance criteria and open questions; refine it and
+re-label (`ready-for-agent` / `ready-for-human`) before implementing. Native
+blocking edges encode the sequence.
 
-```sh
-just dist-check                        # fail fast if the payload is stale
-devcontainer templates publish -r ghcr.io -n th3un1q3/agent-cockpit ./src
-```
+### Phase 0 — decide before first publish (no upgrade path afterwards)
 
-- Paths are lowercase: `ghcr.io/th3un1q3/agent-cockpit/agentic`.
-- The package must be public, or consumers need a registry token.
-- Keep `version` in `template/devcontainer-template.json` in step with the
-  released tag; `just dist` copies it into the payload.
+- **#3 Fix template metadata / default branch.** `licenseURL` targets `main`
+  (404) while the default branch is `master`. Decided: keep `master` (skills.sh
+  indexing is telemetry-driven and branch-agnostic), fix the URLs, and audit
+  every `main` reference — first Phase-0 change, URL-only (picker-copy polish
+  rides with #5 if at all). Bundle GitHub topics/homepage/description in the
+  same batch for human discoverability.
+- **#4 Parameterise the per-project OpenCode volume.** Every consumer gets
+  `agent-cockpit-opencode-data`; two projects on one host would share sessions
+  and credentials. Decided: `${localWorkspaceFolderBasename}` substitution
+  (`agent-cockpit-${localWorkspaceFolderBasename}-opencode-data`, proven in CLI
+  0.92.0/VS Code), landing before v0.1.0 freezes the name into consumers.
+  Same-basename collisions and invalid-character folder names are documented
+  where consumers see them before first start; this repo's own volume rename
+  is accepted.
 
-Acceptance:
+### Phase 1 — first publish and proof
 
-```sh
-devcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w /tmp/consumer
-cd /tmp/consumer && devcontainer up --workspace-folder .
-devcontainer exec --workspace-folder . just doctor --check
-devcontainer exec --workspace-folder . just mcp-check
-devcontainer exec --workspace-folder . just test
-```
+- **#5 Publish v0.1.0 to GHCR and prove the OCI flow** (blocked by #3, #4).
+  `just dist-check` first; paths are lowercase
+  (`ghcr.io/th3un1q3/agent-cockpit/agentic`); the package must be public.
+  Keep `version` in `template/devcontainer-template.json` (= `0.1.0`) in step
+  with the tag; `just dist` copies it into the payload. Acceptance, from a
+  clean directory and via the OCI identifier (not a local copy):
 
-### 2. CI: verify on every change, publish on tag
+  ```sh
+  devcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w /tmp/consumer
+  cd /tmp/consumer && devcontainer up --workspace-folder .
+  devcontainer exec --workspace-folder . just doctor --check
+  devcontainer exec --workspace-folder . just mcp-check
+  devcontainer exec --workspace-folder . just test
+  ```
 
-In place: `.github/workflows/verify.yml` and `.github/workflows/publish.yml`.
-The first run on a real branch is the proof; nothing below has run in this
-container, which has no Docker daemon.
+  Record the applied command in the release notes (manual GitHub release for
+  v0.1.0) and update README Status. Tags are immutable: a failed publish fixes
+  forward with a patch bump, never a moved tag.
+- **#7 Post-publish acceptance CI** (blocked by #5). Report-only for v1
+  (manual + nightly triggers; gating revisited once a prior version exists).
+  `verify.yml` already runs
+  `just dist-check`, `just config-check` (ajv 2019-09 against
+  `tools/schemas/`), `bash tests/run.sh`, `bash tools/dist.test.sh` and the
+  local-copy smoke test on every push/PR — proven green, see State. What is
+  missing is a job that applies the *published* package. Note there is no
+  published schema for `devcontainer-template.json` (`devcontainers/spec/
+  schemas` holds only `devContainer.base`, `devContainer`,
+  `devContainerFeature`), so `templates publish` remains the real validator;
+  the smoke tests catch an unusable template, the OCI job catches an
+  unpublishable one.
 
-- **Verify** (`push` to any branch, `pull_request`): `just dist-check`,
-  `just config-check` (ajv 2019-09 against the schema vendored in
-  `tools/schemas/`), `bash tests/run.sh`, `bash tools/dist.test.sh`, then a
-  template smoke test — `just dist`, copy `src/agentic` to a temp directory,
-  `devcontainer up`, then run `just doctor --check`, `just mcp-check` and
-  `just test` inside the container.
-- **Publish** (`v*` tag): check that the tag matches the template `version`,
-  re-run the harness, then `devcontainers/action@v1` with `publish-templates:
-  true`, `oci-registry-for-templates: ghcr.io` and
-  `templates-namespace: th3un1q3/agent-cockpit` (the action does not lowercase
-  the owner, and OCI references are lowercase).
+### Phase 2 — the skills directory
 
-There is no published JSON schema for `devcontainer-template.json`
-(`devcontainers/spec/schemas` holds only `devContainer.base`, `devContainer` and
-`devContainerFeature`), so `templates publish` is the real validator. The smoke
-test is what catches an unusable template.
+- **#6 Pin consumer versions** (blocked by #5). Ship `scripts/skills.mjs`
+  defaulting to the tagged skills source and an exact CLI version (today:
+  HEAD + `latest`, unlike `manage-skills`' pinned `1.10.1`); env overrides
+  still win for maintainers. One release-time bump moves template version +
+  skills pin together, with a test asserting the shipped CLI pin equals
+  `manage-skills`' policy default. Document `npx skills add …@<tag> -s <name>`
+  and warn that a bare `add` in an agent shell installs everything.
+- **#8 List on skills.sh + repo discoverability** (blocked by #6). Indexing is
+  telemetry-triggered only (no submission, `-l` doesn't count, branch name
+  irrelevant): maintainer runs one real interactive install of the pinned ref
+  after #6, listing verified after the lag; escalation is a comment on
+  `vercel-labs/skills` with the exact command if still missing after a few
+  days. No `skills.sh.json` for v1. Topics/homepage/description are under #3.
+- **#9 Honest catalogue.** Split `catalog.md` into "offered to consumers"
+  (exactly what `just skills` lists; headline count = offered count) vs
+  "installed in this repo only" (the ~42 dogfooded third-party skills).
+  Markdown only for v1 — curated prose, never generated, per `manage-skills`;
+  a hosted page is revisited only once the offered library outgrows a screen.
+  No promotion workflow: third-party skills become offerable only via
+  deliberate, provenance-recorded copies (see #10).
+- **#10 Authored library: remove the placeholder, grow by nomination**
+  (blocked by #9). `skills/environment-check` was a placeholder sample and is
+  **deleted** — skill dir, catalogue row, this file's mention, test fixture
+  retargeted to `manage-skills`, payload regenerated — before #8's install.
+  `manage-skills` is unchanged (its per-repo `init` prerequisite gets
+  documented), so the library launches thin with that one skill.
+  Replacement skills are maintainer-nominated (open on #10; audit →
+  nominate → write). Forks record their upstream commit so they can be
+  rebased, and `catalog.md` updates in the same commit:
 
-### 3. First release
+  ```markdown
+  ---
+  name: <name>
+  description: <one sentence, no colon unless quoted>
+  metadata:
+    forked-from: <owner>/<repo>@<commit>
+  ---
+  ```
 
-Tag `v0.1.0`, keep the template `version` at `0.1.0`, and record the applied
-command in the release notes. After the first publish, re-run the acceptance
-commands from task 1 from a clean directory.
+  A skill without `name` and `description` is skipped by the CLI.
 
-### 4. Grow the library
+### Phase 3 — consumer lifecycle (designs to refine)
 
-`skills/environment-check` is a working sample. Replace it with the skills that
-are actually yours, and record the upstream commit in any fork so it can be
-rebased:
-
-```markdown
----
-name: <name>
-description: <one sentence, no colon unless quoted>
-metadata:
-  forked-from: <owner>/<repo>@<commit>
----
-```
-
-Update `catalog.md` in the same commit. A skill without `name` and `description`
-is skipped by the CLI.
-
-### 5. Optional: a runtime option
-
-`devcontainer-template.json` has no `options` because template options are plain
-string substitution: `${templateOption:runtime}` can feed a feature *option*, but
-it cannot select a different feature. A runtime choice therefore needs a
-companion feature (published from its own repository, as the spec recommends)
-that takes `runtime` as an option and installs the matching toolchain. Only then
-add `runtime` to the template. Do not fake it with an unused placeholder: the CLI
-skips a boolean default of `false`, leaving the placeholder unsubstituted.
+- **#11 Consumer upgrade story.** Copied files are frozen at birth and
+  `templates apply` overwrites `devcontainer.json` silently; only
+  `devcontainer upgrade` + lockfile move features. Decided v1: a read-only,
+  non-failing drift notice in `just doctor` comparing maintainer-owned files
+  (`scripts/`, `.devcontainer/`, `tests/`, `mcp/servers.json`, the `AGENTS.md`
+  managed block, `justfile` harness recipes) against the latest release tag
+  when online; everything else consumer-owned by default. Any rewriting
+  command is a later, separate decision.
+- **#12 Optional: runtime choice.** `devcontainer-template.json` has no
+  `options` because template options are plain string substitution:
+  `${templateOption:runtime}` can feed a feature *option*, but it cannot
+  select a different feature. A runtime choice therefore needs a companion
+  feature (published from its own repository, as the spec recommends) that
+  takes `runtime` as an option and installs the matching toolchain. Only then
+  add `runtime` to the template. Do not fake it with an unused placeholder:
+  the CLI skips a boolean default of `false`, leaving the placeholder
+  unsubstituted.
 
 ## Constraints worth keeping in view
 
