@@ -81,7 +81,10 @@ check "list ignores the footer tip" bash -c "! grep -q 'Tip:' <<< \"\$1\"" _ "$o
 check "list counts only real skills" contains "$output" "offers 2 skills"
 check "list shows the install hint" contains "$output" "just skills add"
 check "list never installs" test ! -d "$root/.agents"
-check "list passes -l to the CLI" contains "$(cat "$log")" "add Th3Un1q3/agent-cockpit -l"
+# Bump this literal with the template version; tools/dist.test.sh enforces
+# the scripts/skills.mjs pin against template/devcontainer-template.json.
+check "list passes -l to the CLI" contains "$(cat "$log")" "add Th3Un1q3/agent-cockpit@v0.1.1 -l"
+check "CLI version is pinned by default" contains "$(cat "$log")" "skills@1.10.1"
 
 : > "$log"
 output="$(run_skills add manage-skills 2>&1)"
@@ -103,6 +106,15 @@ check "add explains the failure" contains "$output" "cannot install"
 : > "$log"
 run_skills list >/dev/null 2>&1
 check "agent variables are scrubbed" contains "$(cat "$log")" "OPENCODE=unset AI_AGENT=unset CLAUDECODE=unset"
+
+# Maintainer overrides still win over the pinned defaults.
+: > "$log"
+AGENT_COCKPIT_SKILLS_SOURCE=example/override-source run_skills list >/dev/null 2>&1
+check "source env override wins" contains "$(cat "$log")" "add example/override-source -l"
+
+: > "$log"
+SKILLS_CLI_VERSION=9.9.9 run_skills list >/dev/null 2>&1
+check "CLI version env override wins" contains "$(cat "$log")" "skills@9.9.9"
 
 # The catalogue is printed once per container, then replaced by a pointer.
 rm -f "$home/.local/state/agent-cockpit/skills-notice"

@@ -9,7 +9,7 @@ no second copy to drift.
 
 - **Repository root** — the scaffold: `.devcontainer/`, `scripts/`, `mcp/`,
   `opencode.jsonc`, `AGENTS.md`, `justfile`, `tests/`.
-- **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit -s <name>`.
+- **`skills/`** — the skill library, installable with `npx skills add Th3Un1q3/agent-cockpit@v0.1.1 -s <name>`.
   The offered skills are listed in [`catalog.md`](catalog.md).
   `manage-skills` scaffolds per-repo policy via its own `init` — run it once
   per repo after installing the skill.
@@ -62,7 +62,7 @@ devcontainer templates apply -t ghcr.io/th3un1q3/agent-cockpit/agentic -w path/t
 
 # skills, from anywhere — name exactly one; a bare `add` inside an agent
 # shell installs the whole library non-interactively
-npx skills add Th3Un1q3/agent-cockpit -s <name>
+npx skills add Th3Un1q3/agent-cockpit@v0.1.1 -s <name>
 
 # skills, inside a cockpit container
 just skills                 # what is offered

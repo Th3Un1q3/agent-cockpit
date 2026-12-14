@@ -31,6 +31,12 @@ check "template licenseURL targets the default branch" \
   grep -q 'blob/master/LICENSE' "$payload/devcontainer-template.json"
 check "payload volume is per-project" \
   grep -Fq 'source=agent-cockpit-${localWorkspaceFolderBasename}-opencode-data' "$payload/.devcontainer/devcontainer.json"
+check "skills source pin matches template version" \
+  node -e "const fs=require('fs');const v=JSON.parse(fs.readFileSync(process.argv[1],'utf8')).version;const m=fs.readFileSync(process.argv[2],'utf8').match(/DEFAULT_SOURCE\s*=\s*\"([^\"]+)\"/);process.exit(m&&m[1]==='Th3Un1q3/agent-cockpit@v'+v?0:1)" \
+  "$copy/template/devcontainer-template.json" "$copy/scripts/skills.mjs"
+check "skills CLI pin matches manage-skills policy" \
+  node -e "const fs=require('fs');const src=fs.readFileSync(process.argv[1],'utf8');const dm=src.match(/DEFAULT_CLI_VERSION\s*=\s*\"([^\"]+)\"/);const cm=fs.readFileSync(process.argv[2],'utf8').match(/\"cli\"\s*:\s*\{\s*\"version\"\s*:\s*\"([^\"]+)\"/);process.exit(dm&&cm&&dm[1]===cm[1]?0:1)" \
+  "$copy/scripts/skills.mjs" "$copy/skills/manage-skills/policy.default.jsonc"
 
 # The three things that must never ship.
 check "payload excludes the skills library" test ! -e "$payload/skills"

@@ -16,7 +16,13 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const DEFAULT_SOURCE = "Th3Un1q3/agent-cockpit";
+// Pinned defaults: the skills source ref follows the template release era
+// (bump in the same commit as template/devcontainer-template.json's version;
+// tools/dist.test.sh enforces the match) and the CLI version mirrors
+// manage-skills' policy default. Env overrides below still win for
+// maintainers.
+const DEFAULT_SOURCE = "Th3Un1q3/agent-cockpit@v0.1.1";
+const DEFAULT_CLI_VERSION = "1.10.1";
 const AGENT_VARIABLES = [
   "OPENCODE",
   "AI_AGENT",
@@ -41,7 +47,7 @@ const [root, action = "list", name] = process.argv.slice(2);
 if (!root) fail("usage: skills.mjs <repo-root> [list|add <name>|notice]");
 
 const source = (process.env.AGENT_COCKPIT_SKILLS_SOURCE ?? "").trim() || DEFAULT_SOURCE;
-const cliVersion = (process.env.SKILLS_CLI_VERSION ?? "").trim() || "latest";
+const cliVersion = (process.env.SKILLS_CLI_VERSION ?? "").trim() || DEFAULT_CLI_VERSION;
 const marker = join(homedir(), ".local", "state", "agent-cockpit", "skills-notice");
 
 if (action === "list") {

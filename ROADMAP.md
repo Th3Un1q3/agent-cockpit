@@ -9,10 +9,10 @@ up; every claim below was checked against `@devcontainers/cli` 0.92.0 and
 
 Verified locally, without Docker:
 
-- `bash tests/run.sh` — 245 assertions across 8 files, all passing. This runs
+- `bash tests/run.sh` — 248 assertions across 8 files, all passing. This runs
   *inside the repository's own container* in normal use: the root is the
   scaffold, so the cockpit dogfoods exactly what it publishes.
-- `bash tools/dist.test.sh` — 22 assertions: the packing list, drift detection,
+- `bash tools/dist.test.sh` — 24 assertions: the packing list, drift detection,
   and the payload's own suite run from a consumer-shaped tree.
 - `bash tools/release-decision.test.sh` — 21 assertions: the autonomous
   release verdicts (release / resume / noop / refuse) over fixture repos.
@@ -201,13 +201,13 @@ blocking edges encode the sequence.
 
 ### Phase 2 — the skills directory
 
-- **#6 Pin consumer versions** (blocked by #5). Ship `scripts/skills.mjs`
-  defaulting to the tagged skills source and an exact CLI version (today:
-  HEAD + `latest`, unlike `manage-skills`' pinned `1.10.1`); env overrides
-  still win for maintainers. One release-time bump moves template version +
-  skills pin together, with a test asserting the shipped CLI pin equals
-  `manage-skills`' policy default. Document `npx skills add …@<tag> -s <name>`
-  and warn that a bare `add` in an agent shell installs everything.
+- **#6 Pin consumer versions.** `scripts/skills.mjs` defaults to the tagged
+  skills source (`Th3Un1q3/agent-cockpit@<template-version>`) and the exact
+  CLI version `manage-skills` pins (`1.10.1`); env overrides still win for
+  maintainers. The release bump commit moves template version, the
+  `DEFAULT_SOURCE` pin, the README pinned example and the `skills.test.sh`
+  literal together; `tools/dist.test.sh` asserts source-pin == template
+  version and CLI pin == policy default, so a missed spot fails CI.
 - **#8 List on skills.sh + repo discoverability** (blocked by #6). Indexing is
   telemetry-triggered only (no submission, `-l` doesn't count, branch name
   irrelevant): maintainer runs one real interactive install of the pinned ref
