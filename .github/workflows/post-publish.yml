@@ -1,0 +1,68 @@
+name: post-publish
+
+# Report-only acceptance of the *published* template: applies the latest
+# GHCR release into a clean workspace and boots it. Complements verify.yml's
+# local-copy smoke test — this proves package visibility, namespace casing
+# and version resolution against the artifact consumers actually receive.
+# Manual dispatch plus a nightly schedule; deliberately not a publish gate.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: post-publish
+  cancel-in-progress: false
+
+jobs:
+  acceptance:
+    name: published template acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the Dev Containers CLI
+        run: npm install -g @devcontainers/cli@0.92.0
+      - name: Resolve the latest published version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          tag="$(gh release view --repo "${{ github.repository }}" --json tagName --jq .tagName)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: Apply the published template into a clean workspace
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          consumer="$RUNNER_TEMP/consumer"
+          mkdir -p "$consumer"
+          devcontainer templates apply \
+            -t "ghcr.io/th3un1q3/agent-cockpit/agentic:$VERSION" \
+            -w "$consumer"
+          echo "CONSUMER=$consumer" >> "$GITHUB_ENV"
+      - name: Start the container
+        env:
+          # Presence is what doctor verifies; this is not a real Context7 key.
+          CONTEXT7_API_KEY: ci-placeholder
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          devcontainer up --workspace-folder "$CONSUMER" \
+            --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
+            --remote-env GH_TOKEN="$GH_TOKEN"
+      - name: Verify inside the container
+        env:
+          CONTEXT7_API_KEY: ci-placeholder
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          devcontainer exec --workspace-folder "$CONSUMER" \
+            --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
+            --remote-env GH_TOKEN="$GH_TOKEN" \
+            bash -lc 'just doctor --check && just mcp-check && just test'

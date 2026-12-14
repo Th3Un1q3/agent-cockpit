@@ -186,13 +186,14 @@ blocking edges encode the sequence.
   dispatch — dry-run first — tags, publishes and releases in one run; the
   `v*` tag path in `publish.yml` remains as the manual fallback). #5 now
   reduces to running that first dispatch and the clean-room acceptance above.
-- **#7 Post-publish acceptance CI** (blocked by #5). Report-only for v1
-  (manual + nightly triggers; gating revisited once a prior version exists).
-  `verify.yml` already runs
+- **#7 Post-publish acceptance CI.** Report-only for v1: `.github/workflows/
+  post-publish.yml` (manual dispatch + nightly) applies the latest GHCR
+  release into a clean workspace and boots it (`devcontainer up`, then
+  `just doctor --check`, `just mcp-check`, `just test` inside) — carrying
+  #5's remaining acceptance item. `verify.yml` already runs
   `just dist-check`, `just config-check` (ajv 2019-09 against
   `tools/schemas/`), `bash tests/run.sh`, `bash tools/dist.test.sh` and the
-  local-copy smoke test on every push/PR — proven green, see State. What is
-  missing is a job that applies the *published* package. Note there is no
+  local-copy smoke test on every push/PR — proven green, see State. Note there is no
   published schema for `devcontainer-template.json` (`devcontainers/spec/
   schemas` holds only `devContainer.base`, `devContainer`,
   `devContainerFeature`), so `templates publish` remains the real validator;
