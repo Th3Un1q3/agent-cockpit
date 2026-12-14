@@ -91,6 +91,7 @@ output="$(run_skills add manage-skills 2>&1)"
 check "add installs the named skill" test -f "$root/.agents/skills/manage-skills/SKILL.md"
 check "add reports success" contains "$output" "Installed manage-skills"
 check "add always names one skill" contains "$(cat "$log")" "-s manage-skills"
+check "add uses the pinned source and CLI" contains "$(cat "$log")" "skills@1.10.1 add Th3Un1q3/agent-cockpit@v0.1.1 -s manage-skills"
 check "add is non-interactive" contains "$(cat "$log")" "--yes"
 
 : > "$log"

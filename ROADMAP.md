@@ -9,10 +9,10 @@ up; every claim below was checked against `@devcontainers/cli` 0.92.0 and
 
 Verified locally, without Docker:
 
-- `bash tests/run.sh` — 248 assertions across 8 files, all passing. This runs
+- `bash tests/run.sh` — 249 assertions across 8 files, all passing. This runs
   *inside the repository's own container* in normal use: the root is the
   scaffold, so the cockpit dogfoods exactly what it publishes.
-- `bash tools/dist.test.sh` — 24 assertions: the packing list, drift detection,
+- `bash tools/dist.test.sh` — 25 assertions: the packing list, drift detection,
   and the payload's own suite run from a consumer-shaped tree.
 - `bash tools/release-decision.test.sh` — 21 assertions: the autonomous
   release verdicts (release / resume / noop / refuse) over fixture repos.
@@ -50,10 +50,10 @@ machinery:
 | Template installable by anybody | Published: v0.1.0 (manual dispatch) and v0.1.1 (autonomous bump) on GHCR, anonymously pullable | #5 |
 | Published-OCI flow (`templates apply` from GHCR) proven | Clean-room `templates apply` verified against the payload; container-up from the published artifact still pending automation | #7 |
 | Skills findable in a directory | `skills.sh/Th3Un1q3/agent-cockpit` → 404 (indexing pending #8); GitHub topics/homepage set (#3) | #8 |
-| Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit -l` finds 1 skill (`manage-skills`); `just skills` lists it | — |
+| Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit@v0.1.1 -l` finds 1 skill (`manage-skills`); `just skills` lists it | — |
 | Catalogue matches what consumers get | `catalog.md` lists ~44; consumers are offered only the authored skills (the rest are dogfooded installs in `.agents/skills/`) | #9 |
 | Template metadata correct | `licenseURL` targeted the wrong branch and 404'd; fixed to the `master` LICENSE URL (#3, keeping `master`) | #3 |
-| Reproducible consumer installs | Skills source floats on `master` HEAD; shipped `scripts/skills.mjs` defaults the CLI to `latest` | #6 |
+| Reproducible consumer installs | Shipped `scripts/skills.mjs` defaults to the tagged source (`@v0.1.1`) and the pinned CLI (`1.10.1`, = manage-skills policy); env overrides retained | #6 |
 | Per-project container isolation | Volume name embeds `${localWorkspaceFolderBasename}` (#4); same-basename folders still share one | #4 |
 | Consumer upgrade path | Copied files are frozen at apply time; no story beyond feature upgrades | #11 |
 | Project runtime choice | Node 26 harness only; no companion feature yet | #12 |

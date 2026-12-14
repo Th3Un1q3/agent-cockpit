@@ -1,7 +1,7 @@
 # Skills
 
 This repository offers **1 skill** to consumers — the one in the first
-section below, which is exactly what `npx skills add Th3Un1q3/agent-cockpit -l`
+section below, which is exactly what `npx skills add Th3Un1q3/agent-cockpit@v0.1.1 -l`
 lists and what `just skills` prints inside a cockpit container. Install one
 by name (`just skills add <name>`, or `npx skills add Th3Un1q3/agent-cockpit
 -s <name>` from anywhere); a bare `add` inside an agent shell installs the
