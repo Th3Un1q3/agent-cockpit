@@ -48,7 +48,7 @@ machinery:
 | Desired | Current | Issue |
 | --- | --- | --- |
 | Template installable by anybody | Published: v0.1.0 (manual dispatch) and v0.1.1 (autonomous bump) on GHCR, anonymously pullable | #5 |
-| Published-OCI flow (`templates apply` from GHCR) proven | Clean-room `templates apply` verified against the payload; container-up from the published artifact still pending automation | #7 |
+| Published-OCI flow (`templates apply` from GHCR) proven | Clean-room apply + container-up from the published artifact proven (post-publish run; nightly guard) | #7 |
 | Skills findable in a directory | `skills.sh/Th3Un1q3/agent-cockpit` → 404 (indexing pending #8); GitHub topics/homepage set (#3) | #8 |
 | Skills installable | Works: `npx skills add Th3Un1q3/agent-cockpit@v0.1.1 -l` finds 1 skill (`manage-skills`); `just skills` lists it | — |
 | Catalogue matches what consumers get | `catalog.md` lists ~44; consumers are offered only the authored skills (the rest are dogfooded installs in `.agents/skills/`) | #9 |

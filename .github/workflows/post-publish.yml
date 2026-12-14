@@ -1,13 +1,25 @@
 name: post-publish
 
 # Report-only acceptance of the *published* template: applies the latest
-# GHCR release into a clean workspace and boots it. Complements verify.yml's
-# local-copy smoke test — this proves package visibility, namespace casing
-# and version resolution against the artifact consumers actually receive.
-# Manual dispatch plus a nightly schedule; deliberately not a publish gate.
+# GHCR template version into a clean workspace and boots it. Complements
+# verify.yml's local-copy smoke test — this proves package visibility,
+# namespace casing and OCI version resolution against the artifact
+# consumers actually receive. Manual dispatch plus a nightly schedule;
+# deliberately not a publish gate. A scheduled failure opens one alert
+# issue (deduplicated) instead of failing silently.
+#
+# Evidence note: dispatch with template_version=0.0.0-nonexistent must fail
+# at the apply step — that deliberate-break run is the check that broken
+# visibility/version resolution is caught.
 
 on:
   workflow_dispatch:
+    inputs:
+      template_version:
+        description: "Template version to test (empty = latest published OCI version). Use a bogus value to prove failures are caught."
+        required: false
+        type: string
+        default: ""
   schedule:
     - cron: "23 3 * * *"
 
@@ -22,21 +34,42 @@ jobs:
   acceptance:
     name: published template acceptance
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Install the Dev Containers CLI
         run: npm install -g @devcontainers/cli@0.92.0
-      - name: Resolve the latest published version
+      - name: Resolve the template version to test
         id: version
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          INPUT_VERSION: ${{ inputs.template_version }}
         run: |
           set -eu
-          tag="$(gh release view --repo "${{ github.repository }}" --json tagName --jq .tagName)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          if [ -n "$INPUT_VERSION" ]; then
+            echo "version=$INPUT_VERSION" >> "$GITHUB_OUTPUT"
+            echo "using dispatched template version $INPUT_VERSION"
+            exit 0
+          fi
+          # Latest *published OCI* version (not latest GitHub release):
+          # the manual tag path publishes OCI without a release, and a
+          # broken newest artifact must not hide behind a green test of
+          # the previous release. Anonymous pull also proves the package
+          # is public before the apply step even runs.
+          repository="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')/agentic"
+          token="$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:$repository:pull" | jq -r .token)"
+          version="$(curl -fsS -H "Authorization: Bearer $token" "https://ghcr.io/v2/$repository/tags/list" \
+            | jq -r '.tags[]' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+          if [ -z "$version" ]; then
+            echo "no published template versions found at $repository" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "latest published template version: $version"
       - name: Apply the published template into a clean workspace
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -66,3 +99,21 @@ jobs:
             --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
             --remote-env GH_TOKEN="$GH_TOKEN" \
             bash -lc 'just doctor --check && just mcp-check && just test'
+      - name: Alert on scheduled failure
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          existing="$(gh issue list --repo "$REPO" --search '"post-publish acceptance failing" state:open' --json number --jq 'length')"
+          if [ "$existing" = "0" ]; then
+            gh issue create --repo "$REPO" \
+              --title "post-publish acceptance failing" \
+              --body "The nightly post-publish acceptance run failed: $RUN_URL
+
+          This issue is reopened automatically by the scheduled run while failures persist; close it once a scheduled run is green again."
+          else
+            echo "alert issue already open; not creating a duplicate"
+          fi
