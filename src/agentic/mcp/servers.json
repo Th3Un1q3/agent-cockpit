@@ -1,5 +1,13 @@
 {
   "servers": {
+    "browse": {
+      "transport": "stdio",
+      "command": ["/home/vscode/.local/bin/browse", "mcp"],
+      "cwd": "/home/vscode",
+      "pool": true,
+      "environment": { "OPENCODE_BROWSER_RUNTIME": "auto-update" },
+      "enabled": true
+    },
     "context7": {
       "transport": "http",
       "url": "https://mcp.context7.com/mcp",

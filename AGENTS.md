@@ -32,6 +32,15 @@ to read again.
 
 Skills are installed per repository, never baked into the image. `just skills`
 lists what this environment offers; `just skills add <name>` installs one.
+
+## Browser
+
+Browse is installed for OpenCode. Its relay listens on `127.0.0.1:19988`
+inside the container and is forwarded to `localhost:19988` on the host. Add the
+Chrome extension, then run `browse pair` in the container and enter the code in
+Extensions → browse → Options → advanced with relay address `localhost:19988`.
+Pairings persist across container rebuilds in the per-project
+`~/.local/share/browse` volume.
 <!-- agent-cockpit:end -->
 
 ## Project notes

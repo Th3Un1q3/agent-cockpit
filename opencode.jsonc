@@ -4,14 +4,27 @@
   // Do not hand-edit this generated section.
   "mcp": {
     "servers": {
+      "browse": {
+        "type": "local",
+        "command": [
+          "/home/vscode/.local/bin/browse",
+          "mcp"
+        ],
+        "cwd": "/home/vscode",
+        "pool": true,
+        "environment": {
+          "OPENCODE_BROWSER_RUNTIME": "auto-update"
+        },
+        "disabled": false
+      },
       "context7": {
         "type": "remote",
         "url": "https://mcp.context7.com/mcp",
         "oauth": false,
-        "disabled": false,
         "headers": {
           "Authorization": "Bearer {env:CONTEXT7_API_KEY}"
-        }
+        },
+        "disabled": false
       },
       "deepwiki": {
         "type": "remote",

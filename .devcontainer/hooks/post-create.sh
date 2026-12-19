@@ -5,7 +5,7 @@ export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-for dir in "$HOME/.local" "$HOME/.local/bin" "$HOME/.local/state" "$HOME/.local/share/opencode"; do
+for dir in "$HOME/.local" "$HOME/.local/bin" "$HOME/.local/state" "$HOME/.local/share/opencode" "$HOME/.local/share/browse"; do
     sudo mkdir -p "$dir"
     sudo chown -R "$(id -u):$(id -g)" "$dir"
 done

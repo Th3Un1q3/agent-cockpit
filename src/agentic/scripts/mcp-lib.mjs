@@ -115,7 +115,42 @@ export function loadDefinitions(root) {
   return definitions.servers;
 }
 
-export function buildConfigs({ servers, env, documented }) {
+function resolveTemplates({
+  id,
+  kind,
+  templates,
+  documented,
+  env,
+  requireCredentials,
+  add,
+}) {
+  const resolved = {};
+  for (const name of Object.keys(templates).sort()) {
+    const template = templates[name];
+    if (typeof template !== "string") {
+      add(MCP_KIND.DEFINITION, `server "${id}": ${kind} "${name}" must be a string`);
+      continue;
+    }
+
+    for (const variable of referencedVariables(template)) {
+      if (!documented.has(variable)) {
+        add(MCP_KIND.UNDOCUMENTED, `server "${id}": ${variable} is missing from .env.example`);
+      }
+      if (requireCredentials && !env[variable]) {
+        add(MCP_KIND.CREDENTIAL_MISSING, `server "${id}": ${variable} is not set`);
+      }
+    }
+
+    const opencodeValue = template.replace(REFERENCE, (_match, variable) => `{env:${variable}}`);
+    if (opencodeValue.includes("${")) {
+      add(MCP_KIND.DEFINITION, `server "${id}": ${kind} "${name}" has an unresolved reference`);
+    }
+    resolved[name] = opencodeValue;
+  }
+  return resolved;
+}
+
+export function buildConfigs({ servers, env, documented, requireCredentials = true }) {
   const errors = [];
   const add = (kind, message) => errors.push({ kind, message });
   const opencodeServers = {};
@@ -129,52 +164,78 @@ export function buildConfigs({ servers, env, documented }) {
     }
 
     const before = errors.length;
-    if (definition.transport !== "http") {
-      add(MCP_KIND.DEFINITION, `server "${id}": transport must be "http"`);
-    }
-    if (typeof definition.url !== "string" || definition.url === "") {
-      add(MCP_KIND.DEFINITION, `server "${id}": url is required`);
-    }
-    if (definition.auth !== "none" && definition.auth !== "oauth") {
-      add(MCP_KIND.DEFINITION, `server "${id}": auth must be "none" or "oauth"`);
-    }
-    const headers = definition.headers ?? {};
-    if (!isObject(headers)) {
-      add(MCP_KIND.DEFINITION, `server "${id}": headers must be an object`);
-    }
-
-    const opencodeHeaders = {};
-    for (const name of Object.keys(headers).sort()) {
-      const template = headers[name];
-      if (typeof template !== "string") {
-        add(MCP_KIND.DEFINITION, `server "${id}": header "${name}" must be a string`);
-        continue;
+    let opencode = null;
+    if (definition.transport === "http") {
+      if (typeof definition.url !== "string" || definition.url === "") {
+        add(MCP_KIND.DEFINITION, `server "${id}": url is required`);
       }
-
-      for (const variable of referencedVariables(template)) {
-        if (!documented.has(variable)) {
-          add(MCP_KIND.UNDOCUMENTED, `server "${id}": ${variable} is missing from .env.example`);
-        }
-        if (!env[variable]) {
-          add(MCP_KIND.CREDENTIAL_MISSING, `server "${id}": ${variable} is not set`);
-        }
+      if (definition.auth !== "none" && definition.auth !== "oauth") {
+        add(MCP_KIND.DEFINITION, `server "${id}": auth must be "none" or "oauth"`);
       }
-
-      const opencodeValue = template.replace(REFERENCE, (_match, variable) => `{env:${variable}}`);
-
-      if (opencodeValue.includes("${")) {
-        add(MCP_KIND.DEFINITION, `server "${id}": header "${name}" has an unresolved reference`);
+      const headers = definition.headers ?? {};
+      if (!isObject(headers)) {
+        add(MCP_KIND.DEFINITION, `server "${id}": headers must be an object`);
       }
+      const opencodeHeaders = isObject(headers)
+        ? resolveTemplates({
+            id,
+            kind: "header",
+            templates: headers,
+            documented,
+            env,
+            requireCredentials,
+            add,
+          })
+        : {};
 
-      opencodeHeaders[name] = opencodeValue;
+      if (errors.length !== before) continue;
+
+      opencode = { type: "remote", url: definition.url };
+      if (definition.auth === "none") opencode.oauth = false;
+      if (Object.keys(opencodeHeaders).length > 0) opencode.headers = opencodeHeaders;
+    } else if (definition.transport === "stdio") {
+      const command = definition.command;
+      if (
+        !Array.isArray(command) ||
+        command.length === 0 ||
+        command.some((part) => typeof part !== "string" || part === "")
+      ) {
+        add(MCP_KIND.DEFINITION, `server "${id}": command must be a non-empty array of strings`);
+      }
+      if (definition.cwd !== undefined && (typeof definition.cwd !== "string" || definition.cwd === "")) {
+        add(MCP_KIND.DEFINITION, `server "${id}": cwd must be a non-empty string`);
+      }
+      if (definition.pool !== undefined && typeof definition.pool !== "boolean") {
+        add(MCP_KIND.DEFINITION, `server "${id}": pool must be a boolean`);
+      }
+      const environment = definition.environment ?? {};
+      if (!isObject(environment)) {
+        add(MCP_KIND.DEFINITION, `server "${id}": environment must be an object`);
+      }
+      const opencodeEnvironment = isObject(environment)
+        ? resolveTemplates({
+            id,
+            kind: "environment",
+            templates: environment,
+            documented,
+            env,
+            requireCredentials,
+            add,
+          })
+        : {};
+
+      if (errors.length !== before) continue;
+
+      opencode = { type: "local", command: [...command] };
+      if (definition.cwd !== undefined) opencode.cwd = definition.cwd;
+      if (definition.pool !== undefined) opencode.pool = definition.pool;
+      if (Object.keys(opencodeEnvironment).length > 0) opencode.environment = opencodeEnvironment;
+    } else {
+      add(MCP_KIND.DEFINITION, `server "${id}": transport must be "http" or "stdio"`);
     }
 
-    if (errors.length !== before) continue;
-
-    const opencode = { type: "remote", url: definition.url };
-    if (definition.auth === "none") opencode.oauth = false;
+    if (opencode === null) continue;
     opencode.disabled = definition.enabled === false;
-    if (Object.keys(opencodeHeaders).length > 0) opencode.headers = opencodeHeaders;
     opencodeServers[id] = opencode;
   }
 

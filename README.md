@@ -41,14 +41,24 @@ drifts.
 ## What a project receives
 
 - `.devcontainer/` — Ubuntu noble base, the `git`, `github-cli`, `node` and
-  `just` features pinned in `devcontainer-lock.json`, one per-project volume
-  for OpenCode state (named after the workspace folder basename, so two
-  projects with the same basename share one volume — and folder names that
-  are not valid volume names, e.g. containing spaces or `@`, fail), a
-  post-create hook and a post-start doctor.
-- `scripts/` — `doctor` (verify and repair), `mcp-sync` and `mcp-check` (one
-  source of truth for MCP servers), `skills` (offer the library), `worktree-prune`.
-- `mcp/servers.json` — Context7 and DeepWiki. Linear is deliberately absent.
+  `just` features pinned in `devcontainer-lock.json`, per-project volumes for
+  OpenCode state and Browse pairing data (named after the workspace folder
+  basename, so two projects with the same basename share them — and folder
+  names that are not valid volume names, e.g. containing spaces or `@`, fail),
+  the browse relay port `19988` forwarded to the host, a post-create hook and
+  a post-start doctor.
+- `scripts/` — `doctor` (verify, repair and install the user-local OpenCode and
+  Browse tools), `mcp-sync` and `mcp-check` (one source of truth for MCP
+  servers), `skills` (offer the library), `worktree-prune`.
+- `mcp/servers.json` — Context7 and DeepWiki (remote) and Browse (local
+  stdio). Linear is deliberately absent.
+- **Browse** — `doctor` installs the [Browse](https://opencode.ai/product/browse)
+  CLI, which gives OpenCode tools for your real browser. Add the Chrome
+  extension, run `browse pair` in the container, and enter the code under
+  **Extensions → browse → Options → advanced** with relay address
+  `localhost:19988`; the relay runs inside the container on `127.0.0.1:19988`
+  and the template forwards it. Pairings survive container rebuilds because
+  the browser tokens live in the per-project `~/.local/share/browse` volume.
 - `opencode.jsonc` — generated MCP section; the rest is yours to edit.
 - `AGENTS.md` — a managed block that states the world model, the `just` contract
   and the `.tmp/` rule. `just doctor` rewrites the block; text below it is yours.

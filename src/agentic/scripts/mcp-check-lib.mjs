@@ -33,7 +33,7 @@ const SECRET_PATTERNS = [
 
 // Returned problems carry a machine-readable kind so a caller can distinguish
 // drift it may repair from a contract defect it must only report.
-export function checkMcp({ root, env = process.env }) {
+export function checkMcp({ root, env = process.env, requireCredentials = true }) {
   const problems = [];
   const add = (kind, message) => problems.push({ kind, message });
 
@@ -47,6 +47,7 @@ export function checkMcp({ root, env = process.env }) {
     servers,
     env,
     documented,
+    requireCredentials,
   });
   for (const error of uniqueProblems(errors)) add(error.kind, error.message);
 
@@ -75,10 +76,13 @@ export function checkMcp({ root, env = process.env }) {
       add(MCP_KIND.CONFIG_DRIFT, "opencode.jsonc: generated banner is missing");
     }
     for (const [id, server] of Object.entries(actual)) {
-      if (!isObject(server) || !isObject(server.headers)) continue;
-      for (const [name, value] of Object.entries(server.headers)) {
-        if (isSensitiveHeader(name) && typeof value === "string" && !value.includes("{env:")) {
-          add(MCP_KIND.CREDENTIAL_LITERAL, `opencode.jsonc: server "${id}" header "${name}" is a literal`);
+      for (const field of ["headers", "environment"]) {
+        if (!isObject(server) || !isObject(server[field])) continue;
+        const label = field === "headers" ? "header" : "environment";
+        for (const [name, value] of Object.entries(server[field])) {
+          if (isSensitiveHeader(name) && typeof value === "string" && !value.includes("{env:")) {
+            add(MCP_KIND.CREDENTIAL_LITERAL, `opencode.jsonc: server "${id}" ${label} "${name}" is a literal`);
+          }
         }
       }
     }
@@ -100,10 +104,13 @@ export function checkMcp({ root, env = process.env }) {
     const definitions = readJson(definitionsPath);
     if (!isObject(definitions.servers)) return;
     for (const [id, definition] of Object.entries(definitions.servers)) {
-      if (!isObject(definition) || !isObject(definition.headers)) continue;
-      for (const [name, value] of Object.entries(definition.headers)) {
-        if (isSensitiveHeader(name) && typeof value === "string" && !value.includes("${")) {
-          add(MCP_KIND.CREDENTIAL_LITERAL, `mcp/servers.json: server "${id}" header "${name}" is a literal`);
+      for (const field of ["headers", "environment"]) {
+        if (!isObject(definition) || !isObject(definition[field])) continue;
+        const label = field === "headers" ? "header" : "environment";
+        for (const [name, value] of Object.entries(definition[field])) {
+          if (isSensitiveHeader(name) && typeof value === "string" && !value.includes("${")) {
+            add(MCP_KIND.CREDENTIAL_LITERAL, `mcp/servers.json: server "${id}" ${label} "${name}" is a literal`);
+          }
         }
       }
     }

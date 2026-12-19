@@ -19,18 +19,23 @@
     "memory": "8gb",
     "storage": "32gb"
   },
-  // Sessions and credentials both live in opencode.db, so this volume is
-  // per-container and must never be mounted into two containers at once.
-  // The name embeds the workspace folder basename so each project gets its
-  // own volume: two projects sharing a basename share one volume, and a
-  // basename that is not a valid volume name (must start alphanumeric, then
-  // only [a-zA-Z0-9_.-] — spaces and @ are invalid) fails volume creation.
+  // Sessions and credentials live in opencode.db, and browser pairing tokens
+  // live in browse's data directory. Both volumes are per-project and must
+  // never be mounted into two containers at once. The names embed the
+  // workspace folder basename so each project gets its own volumes: two
+  // projects sharing a basename share them, and a basename that is not a valid
+  // volume name (must start alphanumeric, then only [a-zA-Z0-9_.-] — spaces
+  // and @ are invalid) fails volume creation.
   "mounts": [
-    "source=agent-cockpit-${localWorkspaceFolderBasename}-opencode-data,target=/home/vscode/.local/share/opencode,type=volume"
+    "source=agent-cockpit-${localWorkspaceFolderBasename}-opencode-data,target=/home/vscode/.local/share/opencode,type=volume",
+    "source=agent-cockpit-${localWorkspaceFolderBasename}-browse-data,target=/home/vscode/.local/share/browse,type=volume"
   ],
   "remoteEnv": {
     "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin:/home/vscode/.opencode/bin"
   },
+  // The browse relay listens on 127.0.0.1:19988 inside the container; forward it
+  // so the browser extension on the host can pair over localhost:19988.
+  "forwardPorts": [19988],
   "postCreateCommand": "bash .devcontainer/hooks/post-create.sh",
   "postStartCommand": "bash -c 'just doctor --quiet || true; just skills notice || true'",
   "remoteUser": "vscode",

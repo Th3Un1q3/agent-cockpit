@@ -9,10 +9,10 @@ up; every claim below was checked against `@devcontainers/cli` 0.92.0 and
 
 Verified locally, without Docker:
 
-- `bash tests/run.sh` — 249 assertions across 8 files, all passing. This runs
+- `bash tests/run.sh` — 286 assertions across 9 files, all passing. This runs
   *inside the repository's own container* in normal use: the root is the
   scaffold, so the cockpit dogfoods exactly what it publishes.
-- `bash tools/dist.test.sh` — 25 assertions: the packing list, drift detection,
+- `bash tools/dist.test.sh` — 28 assertions: the packing list, drift detection,
   and the payload's own suite run from a consumer-shaped tree.
 - `bash tools/release-decision.test.sh` — 21 assertions: the autonomous
   release verdicts (release / resume / noop / refuse) over fixture repos.
@@ -81,7 +81,8 @@ These were decided deliberately; changing one is a new conversation.
 4. Install is always `npx skills add <source> -s <name>` with the agent
    variables (`OPENCODE`, `AI_AGENT`, `CLAUDE*`, `GEMINI_CLI`, …) scrubbed.
    Bare `add` installs the whole library when it detects an agent session.
-5. MCP servers: Context7 and DeepWiki. Linear is out.
+5. MCP servers: Context7 and DeepWiki (remote) and Browse (local stdio). Linear
+   is out.
 6. No pinned model in `opencode.jsonc`; OpenCode tracks latest unless
    `OPENCODE_VERSION` is set.
 7. `AGENTS.md` ships with a static, idempotent, marker-delimited block. No

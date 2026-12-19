@@ -43,6 +43,7 @@ const TOOLS = [
   { id: "git", kind: "container" },
   { id: "gh", kind: "container" },
   { id: "opencode", kind: "user-local" },
+  { id: "browse", kind: "user-local" },
 ];
 
 const OWNED_DIRECTORIES = [
@@ -50,6 +51,7 @@ const OWNED_DIRECTORIES = [
   ".local/bin",
   ".local/state",
   ".local/share/opencode",
+  ".local/share/browse",
 ];
 
 try {
@@ -268,14 +270,13 @@ function checkOwnership({ add, home, env, checkOnly }) {
 }
 
 function checkMcpConfigs({ add, root, home, env, checkOnly }) {
-  // The context7 key is a prerequisite for a comparable config. When it is
-  // missing, the credential check owns the manual step and this check stays
-  // silent rather than reporting the same problem twice.
-  if (!(env.CONTEXT7_API_KEY ?? "").trim()) return;
-
+  // Config shape is checked independently of credential values: the credential
+  // checks own missing values. Repair passes placeholders for missing documented
+  // variables because mcp-sync only needs them to be non-empty and writes env
+  // references, never the values themselves.
   let problems;
   try {
-    ({ problems } = checkMcp({ root, env }));
+    ({ problems } = checkMcp({ root, env, requireCredentials: false }));
   } catch (error) {
     add("configs", "config.mcp", "action", `cannot repair MCP configs: ${error.message}`);
     return;
@@ -300,7 +301,7 @@ function checkMcpConfigs({ add, root, home, env, checkOnly }) {
   const opencodePath = join(root, "opencode.jsonc");
   const before = readIfExists(opencodePath);
   const sync = spawnSync(process.execPath, [join(scriptDirectory, "mcp-sync.mjs"), root], {
-    env,
+    env: mcpSyncEnvironment(root, env),
     encoding: "utf8",
     timeout: 120000,
   });
@@ -311,7 +312,7 @@ function checkMcpConfigs({ add, root, home, env, checkOnly }) {
   }
 
   try {
-    ({ problems } = checkMcp({ root, env }));
+    ({ problems } = checkMcp({ root, env, requireCredentials: false }));
   } catch (error) {
     add("configs", "config.mcp", "action", `cannot verify MCP configs: ${error.message}`);
     return;
@@ -324,6 +325,33 @@ function checkMcpConfigs({ add, root, home, env, checkOnly }) {
   const after = readIfExists(opencodePath);
   const note = before === after ? "" : "; opencode.jsonc changed, review and commit";
   add("configs", "config.mcp", "fixed", `regenerated MCP configs${note}`);
+}
+
+// mcp-sync requires every referenced variable to be truthy even though it only
+// writes {env:NAME} references. Give it placeholders for missing documented
+// variables so doctor can repair config shape while the credential checks
+// report the missing values separately.
+function mcpSyncEnvironment(root, env) {
+  const syncEnv = { ...env };
+  let servers;
+  try {
+    servers = loadDefinitions(root);
+  } catch {
+    return syncEnv;
+  }
+  for (const definition of Object.values(servers)) {
+    if (!isObject(definition)) continue;
+    for (const field of ["headers", "environment"]) {
+      if (!isObject(definition[field])) continue;
+      for (const template of Object.values(definition[field])) {
+        if (typeof template !== "string") continue;
+        for (const variable of referencedVariables(template)) {
+          if (!(syncEnv[variable] ?? "").trim()) syncEnv[variable] = "unset";
+        }
+      }
+    }
+  }
+  return syncEnv;
 }
 
 function checkGitConfig({ add, root, home, env, checkOnly }) {
@@ -508,6 +536,7 @@ async function checkMcpOnline({ add, env, root }) {
 
   const targets = Object.entries(servers)
     .filter(([, definition]) => isObject(definition))
+    .filter(([, definition]) => definition.transport === "http")
     .filter(([, definition]) => definition.enabled !== false)
     .filter(([, definition]) => definition.auth !== "oauth")
     .sort(([left], [right]) => left.localeCompare(right));
@@ -661,7 +690,13 @@ function versionOf(command, env) {
 
 // OpenCode installs user-locally from its own script. OPENCODE_VERSION pins the
 // install; unset tracks the latest release, which is the default policy.
+// Browse installs into ~/.local/bin; the project config owns its MCP entry, so
+// setup leaves agent configs alone. The container has no browser or terminal,
+// so setup never opens or waits for pairing.
 function installerCommand(id, env) {
+  if (id === "browse") {
+    return "curl -fsSL https://opencode.ai/browse/install | bash -s -- --agent none --no-open --no-wait --no-modify-path";
+  }
   if (id !== "opencode") return null;
   const version = (env.OPENCODE_VERSION ?? "").trim();
   return version

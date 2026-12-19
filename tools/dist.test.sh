@@ -31,6 +31,12 @@ check "template licenseURL targets the default branch" \
   grep -q 'blob/master/LICENSE' "$payload/devcontainer-template.json"
 check "payload volume is per-project" \
   grep -Fq 'source=agent-cockpit-${localWorkspaceFolderBasename}-opencode-data' "$payload/.devcontainer/devcontainer.json"
+check "payload forwards the browse relay port" \
+  grep -Fq '"forwardPorts": [19988]' "$payload/.devcontainer/devcontainer.json"
+check "payload persists browse pairing data" \
+  grep -Fq 'source=agent-cockpit-${localWorkspaceFolderBasename}-browse-data,target=/home/vscode/.local/share/browse,type=volume' "$payload/.devcontainer/devcontainer.json"
+check "payload configures the browse MCP server" \
+  grep -Fq '"browse": {' "$payload/opencode.jsonc"
 skills_source_pin_matches_template() {
   node -e '
     const fs = require("fs");

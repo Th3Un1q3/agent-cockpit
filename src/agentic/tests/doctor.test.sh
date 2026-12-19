@@ -8,6 +8,7 @@ workspace="$tmp/workspace"
 home="$tmp/home"
 fakebin="$tmp/bin"
 install_log="$tmp/install.log"
+browse_args="$tmp/browse-args.log"
 cleanup() {
   rm -rf "$tmp"
 }
@@ -44,6 +45,15 @@ url=""
 for argument in "$@"; do url="$argument"; done
 if [ -n "${DOCTOR_INSTALL_LOG:-}" ]; then echo "$url" >> "$DOCTOR_INSTALL_LOG"; fi
 case "$url" in
+  *browse/install*)
+    cat <<'SCRIPT'
+if [ -n "${DOCTOR_BROWSE_ARGS:-}" ]; then printf '%s\n' "$*" >> "$DOCTOR_BROWSE_ARGS"; fi
+mkdir -p "$HOME/.local/bin"
+printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = "--version" ]; then echo "browse 0.5.1 (test)"; exit 0; fi' 'exit 0' \
+  > "$HOME/.local/bin/browse"
+chmod +x "$HOME/.local/bin/browse"
+SCRIPT
+    ;;
   *opencode.ai*)
     mkdir -p "$HOME/.opencode/bin"
     printf '%s\n' '#!/usr/bin/env bash' 'echo "opencode v9.9.9 (installed)"' \
@@ -60,6 +70,14 @@ safe_path="$fakebin:/usr/local/bin:/usr/bin:/bin"
 run_doctor() {
   ( cd "$workspace" && HOME="$home" PATH="$safe_path" \
       CONTEXT7_API_KEY="test-key-123" DOCTOR_INSTALL_LOG="$install_log" \
+      DOCTOR_BROWSE_ARGS="$browse_args" \
+      node "$workspace/scripts/doctor.mjs" "$workspace" "$@" )
+}
+
+run_doctor_without_context7() {
+  ( cd "$workspace" && HOME="$home" PATH="$safe_path" \
+      env -u CONTEXT7_API_KEY DOCTOR_INSTALL_LOG="$install_log" \
+      DOCTOR_BROWSE_ARGS="$browse_args" \
       node "$workspace/scripts/doctor.mjs" "$workspace" "$@" )
 }
 
@@ -73,6 +91,7 @@ status=$?
 set -e
 check "check mode exits non-zero with actions" test "$status" -ne 0
 check "check names the container tool install" contains "$output" "tool.opencode"
+check "check names the browse tool install" contains "$output" "tool.browse"
 check "check names the missing .env" contains "$output" "config.env"
 check "check names the git include" contains "$output" "config.git"
 check "check writes no .env" test ! -e "$workspace/.env"
@@ -80,10 +99,16 @@ check "check writes no .env" test ! -e "$workspace/.env"
 # A real run repairs everything it owns.
 output="$(run_doctor 2>&1)"
 check "open code is installed into the user prefix" test -x "$home/.opencode/bin/opencode"
+check "browse is installed into the user prefix" test -x "$home/.local/bin/browse"
 check "installer was invoked" contains "$(cat "$install_log")" "opencode.ai"
+check "browse installer was invoked" contains "$(cat "$install_log")" "browse/install"
+check "browse installer leaves agent config to the project" contains "$(cat "$browse_args")" "--agent none"
+check "browse installer does not write global opencode config" \
+  bash -c "! grep -q -- '--agent opencode' '$browse_args'"
 check ".env is created from the example" test -f "$workspace/.env"
 check "git config is wired" grep -q "gitconfig" "$home/.gitconfig"
 check "ownership directories exist" test -d "$home/.local/share/opencode"
+check "browse data directory exists" test -d "$home/.local/share/browse"
 check "mcp config is generated" test -f "$workspace/opencode.jsonc"
 
 set +e
@@ -110,5 +135,17 @@ check "doctor rewrites a stale managed block" grep -q 'Use `just` for everything
 check "doctor keeps user content" grep -q 'Keep me.' "$workspace/AGENTS.md"
 check "doctor is idempotent on the block" \
   bash -c "! HOME='$home' PATH='$safe_path' CONTEXT7_API_KEY=test-key-123 node '$workspace/scripts/doctor.mjs' '$workspace' --check --quiet | grep -q agent.agents"
+
+# MCP config shape is repaired even when the Context7 credential is missing.
+rm -f "$workspace/opencode.jsonc"
+set +e
+output="$(run_doctor_without_context7 2>&1)"
+status=$?
+set -e
+check "doctor exits with credential action when context7 key is missing" test "$status" -ne 0
+check "doctor repairs mcp config without context7 key" test -f "$workspace/opencode.jsonc"
+check "repaired config references context7 env variable" \
+  grep -q 'Bearer {env:CONTEXT7_API_KEY}' "$workspace/opencode.jsonc"
+check "repaired config includes browse" grep -q '"/home/vscode/.local/bin/browse"' "$workspace/opencode.jsonc"
 
 report
