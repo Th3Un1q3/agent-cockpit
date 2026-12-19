@@ -12,8 +12,9 @@ Verified locally, without Docker:
 - `bash tests/run.sh` — 286 assertions across 9 files, all passing. This runs
   *inside the repository's own container* in normal use: the root is the
   scaffold, so the cockpit dogfoods exactly what it publishes.
-- `bash tools/dist.test.sh` — 28 assertions: the packing list, drift detection,
-  and the payload's own suite run from a consumer-shaped tree.
+- `bash tools/dist.test.sh` — 37 assertions: the full root inventory (shipped vs
+  explicitly excluded with reasons), content/mode drift detection, and the
+  payload's own suite run from a consumer-shaped tree.
 - `bash tools/release-decision.test.sh` — 21 assertions: the autonomous
   release verdicts (release / resume / noop / refuse) over fixture repos.
 - `.devcontainer/devcontainer.json` validates against the schema vendored in

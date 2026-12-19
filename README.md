@@ -83,7 +83,7 @@ just skills add <name>      # install exactly one
 
 ```sh
 bash tests/run.sh      # the harness: doctor, MCP, skills, managed block, worktrees
-bash tools/dist.test.sh # the payload: packing list, drift, consumer-shaped run
+bash tools/dist.test.sh # the payload: inventory, modes, drift, consumer-shaped run
 just config-check      # devcontainer.json against the vendored spec schema
 just dist              # rebuild src/agentic
 just dist-check        # fail if it is stale
