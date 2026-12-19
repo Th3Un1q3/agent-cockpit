@@ -32,6 +32,9 @@ import { readManagedBlock, renderManagedBlock, replaceManagedBlock } from "./age
 
 const scriptDirectory = fileURLToPath(new URL(".", import.meta.url));
 const DOCTOR_VERSION = "1.0.0";
+const UPSTREAM_REPO = "Th3Un1q3/agent-cockpit";
+const MAINTAINER_TREES = ["scripts/", ".devcontainer/", "tests/"];
+const MAINTAINER_FILES = ["mcp/servers.json", "justfile", "AGENTS.md"];
 
 // The overrides exist for the offline test stub; normally the endpoint is a
 // server definition, never a second source of truth in this script.
@@ -137,6 +140,7 @@ async function main() {
   if (online) {
     await checkMcpOnline({ add, env, root });
     checkGitHubOnline({ add, env });
+    await checkUpstreamDrift({ add, root, env });
   }
 
   render(results, { quiet });
@@ -144,7 +148,8 @@ async function main() {
     (total, result) => ({ ...total, [result.status]: (total[result.status] ?? 0) + 1 }),
     {},
   );
-  debug(`done ${counts.ok ?? 0} ok, ${counts.fixed ?? 0} fixed, ${counts.action ?? 0} action`);
+  const noticeText = counts.notice ? `, ${counts.notice} ${counts.notice === 1 ? "notice" : "notices"}` : "";
+  debug(`done ${counts.ok ?? 0} ok, ${counts.fixed ?? 0} fixed, ${counts.action ?? 0} action${noticeText}`);
 
   process.exitCode = results.some((result) => result.status === "action") ? 1 : 0;
 }
@@ -662,6 +667,242 @@ function checkGitHubOnline({ add, env }) {
   add("credentials", "credential.github.live", "action", "live probe failed; run: gh auth login");
 }
 
+// Upstream drift ----------------------------------------------------------
+// Copied template files are frozen at birth. When online, compare the
+// maintainer-owned files against the latest release tag's payload and emit a
+// read-only, non-failing notice naming differences. Consumer-owned paths are
+// deliberately absent from the ownership map and never reported.
+
+async function checkUpstreamDrift({ add, root, env }) {
+  const id = "upstream.drift";
+  let upstream;
+  try {
+    upstream = await fetchUpstreamPayload(env);
+  } catch {
+    add("upstream", id, "ok", "skipped (offline or unavailable)");
+    return;
+  }
+
+  const changed = [];
+  const missing = [];
+  const extra = [];
+  for (const directory of MAINTAINER_TREES) {
+    compareDirectory(root, directory, upstream.files, changed, missing, extra);
+  }
+  compareFile(root, "mcp/servers.json", upstream.files, changed, missing);
+  compareAgentsBlock(root, upstream.files, changed, missing);
+  compareJustfileRecipes(root, upstream.files, changed, missing);
+
+  if (changed.length === 0 && missing.length === 0 && extra.length === 0) {
+    add("upstream", id, "ok", `matches latest release ${upstream.tag}`);
+    return;
+  }
+  const parts = [];
+  if (changed.length > 0) parts.push(`changed: ${changed.join(", ")}`);
+  if (missing.length > 0) parts.push(`missing: ${missing.join(", ")}`);
+  if (extra.length > 0) parts.push(`extra: ${extra.join(", ")}`);
+  add(
+    "upstream",
+    id,
+    "notice",
+    `latest release ${upstream.tag} differs (${parts.join("; ")}); merge changes manually — templates apply overwrites files`,
+  );
+}
+
+function isMaintainerOwned(path) {
+  return (
+    MAINTAINER_TREES.some((directory) => path.startsWith(directory)) ||
+    MAINTAINER_FILES.includes(path)
+  );
+}
+
+async function fetchUpstreamPayload(env) {
+  const apiBase = ((env.DOCTOR_UPSTREAM_API_URL ?? "").trim() || "https://api.github.com").replace(
+    /\/+$/u,
+    "",
+  );
+  const rawBase = (
+    (env.DOCTOR_UPSTREAM_RAW_URL ?? "").trim() || "https://raw.githubusercontent.com"
+  ).replace(/\/+$/u, "");
+
+  const release = await (
+    await fetchUpstream(`${apiBase}/repos/${UPSTREAM_REPO}/releases/latest`)
+  ).json();
+  const tag = typeof release?.tag_name === "string" ? release.tag_name.trim() : "";
+  if (!tag) throw new Error("upstream release has no tag");
+
+  const tree = await (
+    await fetchUpstream(
+      `${apiBase}/repos/${UPSTREAM_REPO}/git/trees/${encodeURIComponent(tag)}?recursive=1`,
+    )
+  ).json();
+  if (!Array.isArray(tree?.tree)) throw new Error("upstream tree is unreadable");
+  const paths = tree.tree
+    .filter((entry) => entry?.type === "blob" && typeof entry.path === "string")
+    .map((entry) => entry.path)
+    .filter((path) => path.startsWith("src/agentic/"))
+    .map((path) => path.slice("src/agentic/".length))
+    .filter((path) => isMaintainerOwned(path));
+  if (paths.length === 0) throw new Error("upstream payload is empty");
+
+  const entries = await Promise.all(
+    paths.map(async (path) => {
+      const encoded = path.split("/").map(encodeURIComponent).join("/");
+      const response = await fetchUpstream(
+        `${rawBase}/${UPSTREAM_REPO}/${encodeURIComponent(tag)}/src/agentic/${encoded}`,
+      );
+      return [path, Buffer.from(await response.arrayBuffer())];
+    }),
+  );
+  return { tag, files: new Map(entries) };
+}
+
+async function fetchUpstream(url) {
+  const response = await fetch(url, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "agent-cockpit-doctor" },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
+}
+
+function compareDirectory(root, directory, upstreamFiles, changed, missing, extra) {
+  const remotePaths = [...upstreamFiles.keys()]
+    .filter((path) => path.startsWith(directory))
+    .sort();
+  const localPaths = listTreeFiles(root, directory);
+  const localSet = new Set(localPaths);
+  const remoteSet = new Set(remotePaths);
+  for (const path of remotePaths) {
+    if (!localSet.has(path)) {
+      missing.push(path);
+      continue;
+    }
+    try {
+      if (!readFileSync(join(root, path)).equals(upstreamFiles.get(path))) changed.push(path);
+    } catch {
+      changed.push(path);
+    }
+  }
+  for (const path of localPaths) {
+    if (!remoteSet.has(path)) extra.push(path);
+  }
+}
+
+function listTreeFiles(root, directory) {
+  const base = join(root, directory);
+  const files = [];
+  const visit = (current, prefix) => {
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const fullPath = join(current, entry.name);
+      if (entry.isDirectory()) visit(fullPath, relative);
+      else files.push(`${directory}${relative}`);
+    }
+  };
+  try {
+    if (!statSync(base).isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  visit(base, "");
+  return files.sort();
+}
+
+function compareFile(root, relativePath, upstreamFiles, changed, missing) {
+  const remote = upstreamFiles.get(relativePath);
+  if (!remote) return;
+  const localPath = join(root, relativePath);
+  if (!existsSync(localPath)) {
+    missing.push(relativePath);
+    return;
+  }
+  try {
+    if (!readFileSync(localPath).equals(remote)) changed.push(relativePath);
+  } catch {
+    changed.push(relativePath);
+  }
+}
+
+function compareAgentsBlock(root, upstreamFiles, changed, missing) {
+  const remoteText = upstreamFiles.get("AGENTS.md")?.toString("utf8");
+  if (remoteText === undefined) return;
+  const remoteBlock = readManagedBlock(remoteText);
+  if (remoteBlock === null) return;
+  const localPath = join(root, "AGENTS.md");
+  if (!existsSync(localPath)) {
+    missing.push("AGENTS.md");
+    return;
+  }
+  try {
+    const localBlock = readManagedBlock(readFileSync(localPath, "utf8"));
+    if (localBlock === null || localBlock.trim() !== remoteBlock.trim()) {
+      changed.push("AGENTS.md (managed block)");
+    }
+  } catch {
+    changed.push("AGENTS.md (managed block)");
+  }
+}
+
+// Compare only the harness recipes from the upstream justfile. Recipes a
+// consumer adds or edits under other names are consumer-owned.
+function compareJustfileRecipes(root, upstreamFiles, changed, missing) {
+  const remoteText = upstreamFiles.get("justfile")?.toString("utf8");
+  if (remoteText === undefined) return;
+  const remoteRecipes = parseJustfileRecipes(remoteText);
+  if (remoteRecipes.size === 0) return;
+  const localPath = join(root, "justfile");
+  if (!existsSync(localPath)) {
+    missing.push("justfile");
+    return;
+  }
+  let localRecipes;
+  try {
+    localRecipes = parseJustfileRecipes(readFileSync(localPath, "utf8"));
+  } catch {
+    changed.push("justfile");
+    return;
+  }
+  const drifted = [];
+  for (const [name, block] of remoteRecipes) {
+    if (!localRecipes.has(name)) drifted.push(`missing recipe ${name}`);
+    else if (localRecipes.get(name).trim() !== block.trim()) drifted.push(`recipe ${name}`);
+  }
+  if (drifted.length > 0) changed.push(`justfile (${drifted.join(", ")})`);
+}
+
+function parseJustfileRecipes(text) {
+  const recipes = new Map();
+  let current = null;
+  const flush = () => {
+    if (!current) return;
+    recipes.set(current.name, current.lines.join("\n").trimEnd());
+    current = null;
+  };
+  for (const line of text.replace(/\r\n/gu, "\n").split("\n")) {
+    const header = /^([A-Za-z_][A-Za-z0-9_-]*)\b[^:]*:(?!=)/u.exec(line);
+    if (header) {
+      flush();
+      current = { name: header[1], lines: [line] };
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith(" ") || line.startsWith("\t")) {
+      current.lines.push(line);
+      continue;
+    }
+    flush();
+  }
+  flush();
+  return recipes;
+}
+
 function findCommand(name, env) {
   const directories = [];
   if (env.HOME) {
@@ -838,8 +1079,8 @@ function displayList(paths, home) {
 
 function render(results, { quiet }) {
   const lines = [];
-  const groups = ["tools", "configs", "mcp", "credentials", "agent", "skills"];
-  const counts = { ok: 0, fixed: 0, action: 0 };
+  const groups = ["tools", "configs", "mcp", "credentials", "agent", "upstream", "skills"];
+  const counts = { ok: 0, fixed: 0, action: 0, notice: 0 };
   for (const result of results) counts[result.status] += 1;
 
   if (quiet) {
@@ -858,7 +1099,9 @@ function render(results, { quiet }) {
 
   if (lines.length > 0) lines.push("");
   const actionLabel = counts.action === 1 ? "action" : "actions";
-  lines.push(`${counts.ok} ok, ${counts.fixed} fixed, ${counts.action} ${actionLabel}`);
+  const noticeLabel = counts.notice === 1 ? "notice" : "notices";
+  const noticeText = counts.notice > 0 ? `, ${counts.notice} ${noticeLabel}` : "";
+  lines.push(`${counts.ok} ok, ${counts.fixed} fixed, ${counts.action} ${actionLabel}${noticeText}`);
 
   const firstAction = results.find((result) => result.status === "action");
   if (!quiet && firstAction) lines.push(`Next: ${firstAction.detail}`);

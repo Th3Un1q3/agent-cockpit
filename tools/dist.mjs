@@ -55,6 +55,7 @@ const SHIPPED = new Map([
   ["scripts/worktree-prune.mjs", {}],
   ["tests/agents-block.test.sh", {}],
   ["tests/doctor.test.sh", {}],
+  ["tests/doctor-drift.test.sh", {}],
   ["tests/jsonc-cat.mjs", {}],
   ["tests/lib.sh", {}],
   ["tests/mcp-check.test.sh", {}],

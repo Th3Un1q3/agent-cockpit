@@ -9,7 +9,7 @@ up; every claim below was checked against `@devcontainers/cli` 0.92.0 and
 
 Verified locally, without Docker:
 
-- `bash tests/run.sh` — 286 assertions across 9 files, all passing. This runs
+- `bash tests/run.sh` — 304 assertions across 10 files, all passing. This runs
   *inside the repository's own container* in normal use: the root is the
   scaffold, so the cockpit dogfoods exactly what it publishes.
 - `bash tools/dist.test.sh` — 37 assertions: the full root inventory (shipped vs

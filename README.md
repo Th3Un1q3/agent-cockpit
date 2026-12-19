@@ -48,8 +48,9 @@ drifts.
   the browse relay port `19988` forwarded to the host, a post-create hook and
   a post-start doctor.
 - `scripts/` — `doctor` (verify, repair and install the user-local OpenCode and
-  Browse tools), `mcp-sync` and `mcp-check` (one source of truth for MCP
-  servers), `skills` (offer the library), `worktree-prune`.
+  Browse tools; `just doctor --online` also reports upstream template drift),
+  `mcp-sync` and `mcp-check` (one source of truth for MCP servers), `skills`
+  (offer the library), `worktree-prune`.
 - `mcp/servers.json` — Context7 and DeepWiki (remote) and Browse (local
   stdio). Linear is deliberately absent.
 - **Browse** — `doctor` installs the [Browse](https://opencode.ai/product/browse)
@@ -100,9 +101,14 @@ commit on `master` — landing the bump is the release act.
 ## Constraints that shape the design
 
 - A template copies files **once**; `templates apply` overwrites an existing
-  `.devcontainer/devcontainer.json` and there is no upgrade path for what it
-  wrote. `devcontainer upgrade` moves **features only** (with the lockfile).
-  Corrections to copied files therefore belong to the consuming repository.
+  `.devcontainer/devcontainer.json` silently, so never re-apply into a working
+  repository. `just doctor --online` compares maintainer-owned files
+  (`scripts/`, `.devcontainer/`, `tests/`, `mcp/servers.json`, the `AGENTS.md`
+  managed block, and `justfile` harness recipes) against the latest release tag
+  and prints a non-failing drift notice. Consumer-owned files (`opencode.jsonc`
+  hand-written sections, the `AGENTS.md` tail, `.env`, project notes) are never
+  reported. There is no automatic rewrite: `devcontainer upgrade` moves
+  **features only** (with the lockfile); merge harness changes manually.
 - A feature cannot write the workspace: it is a build-time layer. Anything in
   the repository — scripts, `AGENTS.md`, `opencode.jsonc` — must come from the
   template.
