@@ -3,8 +3,8 @@
   "patches": {
     "implement": [
       {
-        "file": "implement/01-claim-ticket-and-set-status-before-starting.patch",
-        "reason": "Claim ticket and set status before starting"
+        "file": "implement/01-sessions-started-work-without-claiming-tickets-o.patch",
+        "reason": "Sessions started work without claiming tickets or updating status; the issue workflow now requires issue-start first"
       }
     ]
   }
