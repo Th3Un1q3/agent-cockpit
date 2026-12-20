@@ -12,7 +12,7 @@ import {
   savePatchRegistry, slugifyReason,
 } from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { dirtyPaths, managedPathsFor, resolveRoot, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { dirtyPaths, managedPathsFor, porcelainLinePaths, resolveRoot, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 
 const DEFAULT_REASON = "pre-existing local changes (baseline)";
 
@@ -60,19 +60,13 @@ function main() {
       throw new ManageError(`unknown skill "${id}"; baseline needs a lock-tracked installed skill`);
     }
   }
-  if (ids.length === 0) {
-    process.stdout.write("no installed skills to baseline\n");
-    return;
-  }
-
   const managedPaths = managedPathsFor(loaded);
   const targetRels = ids.map((id) => `.agents/skills/${id}`);
   const patchStoreRel = loaded.policy.patchDir;
   const pathAllowed = (path, allowedPath) => path === allowedPath || path.startsWith(`${allowedPath}/`) || allowedPath.startsWith(path);
-  const offenders = dirtyPaths(root, managedPaths).filter((line) => {
-    const path = line.slice(3).split(" -> ").pop();
-    return !(pathAllowed(path, patchStoreRel) || targetRels.some((allowedPath) => pathAllowed(path, allowedPath)));
-  });
+  const offenders = dirtyPaths(root, managedPaths).filter((line) => !porcelainLinePaths(line).every((path) => (
+    pathAllowed(path, patchStoreRel) || targetRels.some((allowedPath) => pathAllowed(path, allowedPath))
+  )));
   if (offenders.length > 0) {
     throw new ManageError(`baseline: managed paths other than selected installed skills and the patch store are dirty; commit or stash them first:\n${offenders.join("\n")}`);
   }
@@ -92,6 +86,10 @@ function main() {
   const existingFiles = listPatchFiles(loaded);
   for (const file of existingFiles) {
     if (!registeredFiles.has(file)) throw new ManageError(`baseline: orphan patch file in patch store: ${file}`);
+  }
+  if (ids.length === 0) {
+    process.stdout.write("no installed skills to baseline\n");
+    return;
   }
 
   const nextData = structuredClone(registry.data);

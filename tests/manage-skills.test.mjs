@@ -1192,3 +1192,32 @@ test("baseline orders skills deterministically, leaves state intact, and passes 
   const verify = await manage(root, "verify.mjs");
   assert.equal(verify.status, 0, verify.output);
 });
+
+test("baseline validates dirty lock and patch store when no skills are installed", async () => {
+  const dirtyLockRoot = makeRepo("baseline-empty-dirty-lock-repo");
+  writeFileSync(join(dirtyLockRoot, "skills-lock.json"), '{ "version": 2, "skills": {} }\n');
+  commitAll(dirtyLockRoot);
+  writeFileSync(join(dirtyLockRoot, "skills-lock.json"), '{ "version": 2, "skills": {} }\n\n');
+  const dirtyLock = await manage(dirtyLockRoot, "baseline.mjs");
+  assert.equal(dirtyLock.status, 1);
+  assertContains(dirtyLock.output, "skills-lock.json");
+
+  const orphanRoot = makeRepo("baseline-empty-orphan-repo");
+  writeFileSync(join(orphanRoot, "skills-lock.json"), '{ "version": 2, "skills": {} }\n');
+  commitAll(orphanRoot);
+  writeText(join(orphanRoot, ".skills/patches/ghost-skill/01-ghost.patch"), "dummy\n");
+  const orphan = await manage(orphanRoot, "baseline.mjs");
+  assert.equal(orphan.status, 1);
+  assertContains(orphan.output, "01-ghost.patch");
+});
+
+test("baseline rejects staged renames from out-of-scope skills into a selected skill", async () => {
+  const root = makeRepo("baseline-rename-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill", "beta-skill");
+  commitAll(root);
+  git(root, ["mv", ".agents/skills/beta-skill/SKILL.md", ".agents/skills/alpha-skill/moved.md"]);
+  const out = await manage(root, "baseline.mjs", "alpha-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "beta-skill");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill")));
+});

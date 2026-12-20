@@ -54,6 +54,14 @@ export function dirtyPaths(root, relPaths) {
   return result.stdout.split(/\r?\n/).filter(Boolean);
 }
 
+// Paths named by one `git status --porcelain` line. Renames and copies name
+// both the original and destination path; callers must check both.
+export function porcelainLinePaths(line) {
+  const text = line.slice(3);
+  const arrow = text.indexOf(" -> ");
+  return arrow === -1 ? [text] : [text.slice(0, arrow), text.slice(arrow + 4)];
+}
+
 export function isTrackedInHead(root, relPath) {
   const listed = runGit(root, ["ls-files", "--", relPath], { check: false });
   if (listed.status === 0 && listed.stdout.trim()) return true;

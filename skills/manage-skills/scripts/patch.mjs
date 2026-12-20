@@ -13,7 +13,7 @@ import {
   patchAbsPath, savePatchRegistry, slugifyReason,
 } from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { assertCleanManaged, dirtyPaths, managedPathsFor, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { assertCleanManaged, dirtyPaths, managedPathsFor, porcelainLinePaths, resolveRoot, rollbackNewPaths, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 
 try {
   main();
@@ -75,9 +75,9 @@ function main() {
     const targetRel = `.agents/skills/${id}`;
     const patchStoreRel = loaded.policy.patchDir;
     const offenders = dirtyPaths(root, managedPaths).filter((line) => {
-      const path = line.slice(3).split(" -> ").pop();
-      const allowed = (allowedPath) => path === allowedPath || path.startsWith(`${allowedPath}/`) || allowedPath.startsWith(path);
-      return !(allowed(targetRel) || allowed(patchStoreRel));
+      const allowed = (path) => path === targetRel || path.startsWith(`${targetRel}/`) || targetRel.startsWith(path)
+        || path === patchStoreRel || path.startsWith(`${patchStoreRel}/`) || patchStoreRel.startsWith(path);
+      return !porcelainLinePaths(line).every(allowed);
     });
     if (offenders.length > 0) {
       throw new ManageError(`patch create: managed paths other than ${targetRel} are dirty; commit or stash them first:\n${offenders.join("\n")}`);
