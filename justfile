@@ -13,10 +13,6 @@ doctor *args:
 test:
     @cd "{{justfile_directory()}}" && node --test --test-reporter=spec tests/*.test.mjs
 
-# Run the test suite with the coverage gate (current Node 26 baseline).
-test-coverage:
-    @cd "{{justfile_directory()}}" && node --test --test-reporter=spec --test-forbid-only --experimental-test-coverage --test-coverage-include='scripts/**' --test-coverage-include='tools/**' --test-coverage-include-all --test-coverage-lines=93.42 --test-coverage-branches=80.07 --test-coverage-functions=96.10 tests/*.test.mjs
-
 # Verify the OpenCode MCP config matches mcp/servers.json and carries no credential.
 mcp-check:
     @node "{{justfile_directory()}}/scripts/mcp-check.mjs" "{{justfile_directory()}}"

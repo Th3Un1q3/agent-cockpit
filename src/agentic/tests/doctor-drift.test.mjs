@@ -1,6 +1,5 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -12,7 +11,6 @@ import {
   readlinkSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -125,50 +123,12 @@ function snapshotDirectory(root) {
   return entries;
 }
 
-// The harness runner is synchronous, which would block this process's event
-// loop while the in-process upstream server still needs to answer the child.
-// Spawn asynchronously with the same command, cwd, and environment contract.
-function spawnDoctor(ws, args, envOverrides) {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(process.execPath, [join(repoRoot, "scripts/doctor.mjs"), ...args], {
-      cwd: ws.root,
-      env: ws.env({ CONTEXT7_API_KEY: "test-key-123", ...envOverrides }),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-    });
-    child.once("error", rejectPromise);
-    child.once("close", (status, signal) => {
-      resolvePromise({
-        status,
-        signal,
-        stdout,
-        stderr,
-        output: `${stdout}${stderr}`,
-        ok: status === 0,
-      });
-    });
-  });
-}
-
 test("doctor upstream drift", async (t) => {
   const ws = createWorkspace();
   ws.write("mcp/servers.json", SERVERS_JSON);
   ws.write(".env.example", "CONTEXT7_API_KEY=${CONTEXT7_API_KEY}\n");
   ws.write(".env", "CONTEXT7_API_KEY=${CONTEXT7_API_KEY}\n");
   ws.copyFromRepo("tests", "tests");
-
-  if (!existsSync(ws.binPath("node"))) {
-    symlinkSync(process.execPath, ws.binPath("node"));
-  }
   ws.stub("opencode", OPENCODE_STUB);
   ws.stub("browse", BROWSE_STUB);
   ws.stub("pdftotext", PDFTOTEXT_STUB);
@@ -252,11 +212,18 @@ test("doctor upstream drift", async (t) => {
   const onlineApi = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
 
   const runDoctorOnline = (args = [], overrides = {}) =>
-    spawnDoctor(ws, [ws.root, "--online", ...args], {
-      DOCTOR_UPSTREAM_API_URL: onlineApi,
-      DOCTOR_UPSTREAM_RAW_URL: onlineApi,
-      ...overrides,
-    });
+    ws.runAsync(
+      process.execPath,
+      [join(repoRoot, "scripts/doctor.mjs"), ws.root, "--online", ...args],
+      {
+        env: {
+          CONTEXT7_API_KEY: "test-key-123",
+          DOCTOR_UPSTREAM_API_URL: onlineApi,
+          DOCTOR_UPSTREAM_RAW_URL: onlineApi,
+          ...overrides,
+        },
+      },
+    );
 
   // Offline mode keeps the existing contract: no upstream probe is attempted.
   const offline = runDoctor(["--check"]);

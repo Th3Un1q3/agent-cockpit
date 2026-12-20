@@ -22,7 +22,9 @@ no second copy to drift.
   from an explicit packing list in `tools/dist.mjs`. Committed, so the
   repository is publishable as-is and the artifact is visible in review;
   `just dist-check` fails when it drifts. Never hand-edit it.
-- **`tools/`** — maintainer only: the payload build and its test. Never shipped.
+- **`tools/`** — maintainer only: the payload build, schemas, dev recipes, and
+  release decision. Never shipped; maintainer-tool tests live under `tests/`
+  and are excluded from the payload too.
 - **`.github/workflows/`** — maintainer only: verify on every change, publish
   on tag. Never shipped.
 

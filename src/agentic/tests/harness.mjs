@@ -1,7 +1,7 @@
 // Shared test harness: temporary consumer-shaped workspaces, executable stubs,
 // environment setup, and command execution. Tests declare only what differs.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
   chmodSync,
@@ -228,6 +228,50 @@ export function createWorkspace({ scaffold = true } = {}) {
 
     runWorkspaceScript(relative, args = [], options = {}) {
       return workspace.run(process.execPath, [path(relative), ...args], options);
+    },
+
+    runAsync(command, args = [], { cwd = root, env = {}, timeout = 120000 } = {}) {
+      return new Promise((resolveResult) => {
+        const child = spawn(command, args, {
+          cwd: resolve(root, cwd),
+          env: workspace.env(env),
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let stdout = "";
+        let stderr = "";
+        let settled = false;
+        let timer = null;
+        const finish = (status, signal) => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          resolveResult({
+            command,
+            args,
+            status,
+            signal,
+            stdout,
+            stderr,
+            output: `${stdout}${stderr}`,
+            ok: status === 0,
+          });
+        };
+        if (timeout) {
+          timer = setTimeout(() => {
+            stderr += `\n[timed out after ${timeout}ms]`;
+            child.kill("SIGKILL");
+          }, timeout);
+        }
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
+        child.stdout.on("data", (chunk) => (stdout += chunk));
+        child.stderr.on("data", (chunk) => (stderr += chunk));
+        child.on("error", (error) => {
+          stderr += String(error);
+          finish(null, null);
+        });
+        child.on("close", (code, signal) => finish(code, signal));
+      });
     },
   };
 

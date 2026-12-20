@@ -14,6 +14,7 @@ import {
   effectiveEnvironment,
   ensureEnvFile,
   findCommand,
+  installDependencies,
   readDotEnv,
   runSetup,
   SKILLS_CLI_VERSION,
@@ -205,10 +206,13 @@ test("provision module direct interface", () => {
     "gh",
     `#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "gh version 9.9.9"; exit 0; fi\nif [ "$1" = "auth" ] && [ "$2" = "status" ]; then exit 0; fi\nexit 0\n`,
   );
+  const readyEnv = ready.env({ CONTEXT7_API_KEY: "test-key-123" });
+  const directInstall = installDependencies({ env: readyEnv });
+  assert.ok(directInstall.every((r) => r.status === "ok"));
   const setupResults = runSetup({
     root: ready.root,
     home: ready.home,
-    env: ready.env({ CONTEXT7_API_KEY: "test-key-123" }),
+    env: readyEnv,
     check: false,
   });
   assert.ok(setupResults.some((r) => r.id === "config.env"));

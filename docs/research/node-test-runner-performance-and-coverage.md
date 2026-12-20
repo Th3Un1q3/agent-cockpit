@@ -27,37 +27,32 @@ it suggests a Node 22-compatible port.
 
 ## Verdict
 
-- **Both target versions are sufficient for the migration.** `node:test`,
-  `node:assert`, filtering, subtests, hooks, timeouts, process isolation,
-  concurrency, sharding, reporters, mocking, snapshots, and watch mode all work
-  in Node 22.24.0 and Node 26.14.0. [D22-test] [D26-test] [L1] [L2]
-- **Write to the Node 22 intersection.** Node 26 has newer flags and APIs
-  (`--test-forbid-only`, random ordering, rerun failures, global setup, tags,
-  `--test-coverage-include-all`, extra context/assert helpers) that Node 22
-  rejects or lacks. CI on Node 22 is the compatibility gate.
-- **Built-in coverage does cover spawned Node CLI scripts, including scripts
-  launched through a shell or `just` recipe**, because the runner sets
-  `NODE_V8_COVERAGE` and Node propagates it to descendant subprocesses. It does
-  **not** cover shell scripts or non-Node tools themselves. [D22-cli] [D26-cli]
-  [L3] [L4]
-- **Coverage scope differs by version unless you pin it.** Node 22 includes test
-  files in the coverage report by default; Node 26 excludes matching test files
-  by default. Use `--test-coverage-include='scripts/**'` on both, and avoid
-  `--test-coverage-include-all` (Node 26.7+ only). [D26-test] [L2] [L6]
-- **Coverage is still experimental-flagged in both versions.** The CLI option
-  is `--experimental-test-coverage`, and `--test-coverage-include`/`exclude`,
-  thresholds, and `include-all` are Stability 1 Experimental. [D22-cli]
-  [D26-cli] [D22-test] [D26-test]
-- **The old suite is already fast enough that runner overhead is not the main
-  cost**: locally it runs 350 checks in ~8.0 s (three runs: 7.9398, 8.0184,
-  8.0039 s) on 10 logical CPUs. In the new suite, spawned CLI processes and
-  process-per-file startup will dominate; measure before tuning concurrency.
-  [L7]
-- **Recommendation:** port to Node 22-compatible `node:test` modules, run an
-  explicit test-file glob in both `just test` and CI, and pin the `spec`
-  reporter. Keep normal `just test` coverage-free; add optional CI/opt-in
-  coverage scoped with `--test-coverage-include='scripts/**'`. Do not add a
-  dependency.
+- **Both target Node versions support the runner surface, and the repository chose
+  Node 26 only** (Decision addendum, ADR-0002): `node:test`, `node:assert`,
+  filtering, subtests, hooks, timeouts, process isolation, concurrency,
+  reporters, mocking, snapshots, and watch mode work in Node 22.24.0 and Node
+  26.14.0. [D22-test] [D26-test] [L1] [L2]
+- **Node 26-only extras are available to this repo.** The final decision keeps
+  no Node 22 compatibility branch; the table below records what differs.
+- **Built-in coverage covers spawned Node CLI scripts, including through bash
+  and `just` recipes**, because the runner propagates `NODE_V8_COVERAGE` to
+  descendants. It does not cover shell scripts or non-Node tools themselves.
+  [D22-cli] [D26-cli] [L3] [L4]
+- **Coverage scope must be explicit.** Node 26 excludes matching test files by
+  default; pass `--test-coverage-include='scripts/**'` and
+  `--test-coverage-include='tools/**'` (as the implemented `just test-coverage`
+  does), and use `--test-coverage-include-all` so unloaded authored files count
+  at 0%. Coverage flags remain experimental. [D22-cli] [D26-cli] [D22-test]
+  [D26-test] [L2] [L5] [L6]
+- **The old shell suite ran 350 checks in ~8.0 s locally** (three runs:
+  7.9398, 8.0184, 8.0039 s on 10 logical CPUs). Spawned CLI processes and
+  process-per-file startup dominate the new suite; measure before tuning
+  concurrency. [L7]
+- **Final recommendation:** port to Node 26-only `node:test` modules, run an
+  explicit test-file glob with the pinned `spec` reporter, keep normal
+  `just test` coverage-free, and enforce lines/branches/functions thresholds at
+  `max(80%, measured baseline)` in maintainer-only `just test-coverage` and CI.
+  Use `--test-coverage-include-all` and `--test-forbid-only`; no new dependency.
 
 ## 1. Runner capabilities and Node 22 vs 26 matrix
 
@@ -248,57 +243,48 @@ the real suite and keep coverage out of the fastest local feedback loop. [L9]
 
 ## 4. Recommendations for issue #15
 
-1. **Port to Node 22-compatible `node:test` only.** Use `node:assert/strict`
-   (or `t.assert` where `t.plan` is desired), subtests/hooks, `spawn`/`execFile`
-   with timeout/`AbortSignal`, and direct imports for module behavior plus
-   black-box CLI tests. No test framework dependency is needed. [D22-test]
+These recommendations reflect the final grilling decisions (ADR-0002).
+
+1. **Port to Node 26-only `node:test` modules.** Use `node:assert/strict`,
+   subtests/hooks, async `spawn`/`execFile` with timeout where needed, direct
+   imports for module behavior, and black-box CLI tests through real command
+   boundaries. No test framework dependency is needed. [D22-test]
    [D22-assert] [D26-test]
-2. **Run the same explicit command locally and in CI:**
-   `node --test --test-reporter=spec "tests/**/*.test.mjs"` (or an explicit
-   `tests/*.test.mjs` file list). Do not rely on bare `node --test` discovery,
-   because default patterns include `**/test/**/*` and can pick up `.tmp` or
-   fixture files; do not rely on the default reporter because Node 22 picks TAP
-   on non-TTY while Node 26 picks `spec`. [D22-test] [D26-test] [L8]
-3. **Keep CI on Node 22 as the compatibility gate** (`.github/actions/verify/action.yml`,
-   `.github/workflows/verify.yml`). Avoid the Node 26-only flags/APIs in the
-   matrix above; in particular do not use `--test-forbid-only`,
-   `--test-coverage-include-all`, tag filters, random ordering, rerun failures,
-   global setup, or newer `t.assert` mock helpers. Local Node 26 will run the
-   same portable subset. `.devcontainer/devcontainer.json` supplies Node 26.
+2. **Run the same explicit test command locally and in CI** with a pinned
+   `--test-reporter=spec` and explicit `tests/*.test.mjs` files, avoiding default
+   discovery of `.tmp`/fixture files. [D22-test] [D26-test] [L8]
+3. **Node 26 is the compatibility gate.** CI verification runs in the
+   devcontainer on Node 26 (#19); do not maintain a Node 22 compatibility path.
+   Node 26-only features such as `--test-coverage-include-all` and
+   `--test-forbid-only` are allowed. [D26-cli] [D26-test] [L6]
 4. **CI vs local:**
    - Local `just test`: plain `node --test` with pinned `spec`, no coverage, no
-     watch in CI. Use `--watch` only for local iteration and
-     `--test-name-pattern` for focused runs; both exist in Node 22/26.
-   - CI: same test command, plus optionally a separate coverage command (or
-     `just` recipe) using:
-     `node --test --experimental-test-coverage --test-reporter=spec --test-coverage-include='scripts/**'`.
-     This works on both 22.24 and 26.14, excludes test files and temp workspace
-     copies consistently, and avoids `include-all`. Keep thresholds optional at
-     first; once baselines are measured on CI Node 22, add
-     `--test-coverage-lines=...` etc. if they add signal. Coverage flags are
-     experimental; treat failures as a scope/threshold issue first. [D22-cli]
-     [D26-cli] [L2] [L5] [L6]
+     watch in CI. Use `--test-name-pattern` for focused runs and `--watch` only
+     for local iteration.
+   - Maintainer-only `just test-coverage` and CI: built-in coverage with
+     `--experimental-test-coverage --test-coverage-include='scripts/**'
+     --test-coverage-include='tools/**' --test-coverage-include-all`, gating
+     lines, branches, and functions at `max(80%, measured baseline)` (recorded
+     thresholds in `tools/dev.just`). Keep the consumer payload's justfile free
+     of maintainer coverage recipes. Thresholds are experimental-based; treat
+     failures as scope/threshold issues first. [D22-cli] [D26-cli] [L2] [L5]
+     [L6]
 5. **Preserve CLI coverage propagation.** Let spawned CLI/test helpers inherit
-   `NODE_V8_COVERAGE` (Node's child process layer propagates it by default);
-   only set `NODE_V8_COVERAGE=''` when intentionally excluding a subprocess.
-   Do not invoke `env -i`/full environment scrubbing in a way that drops it
-   during coverage runs. Remember shell stubs and `jq`/`python3` are outside
-   coverage. [D22-cli] [D26-cli] [L4] [L3]
+   `NODE_V8_COVERAGE`; only set `NODE_V8_COVERAGE=''` to intentionally exclude a
+   subprocess. Remember shell stubs and non-Node tools are outside coverage.
+   [D22-cli] [D26-cli] [L4] [L3]
 6. **Performance hygiene for CLI tests:** keep default process isolation; use a
-   unique temp workspace per test (already the shell suite pattern) so file
-   concurrency is safe; do not use `isolation: 'none'` for env/cwd-mutating
-   tests. Use async `spawn`/`execFile` with explicit timeout rather than
-   synchronous blocking calls inside one test, because `--test-timeout` cannot
-   interrupt a blocked event loop. Clean up in `after`/`t.after`, and use
-   `--test-force-exit` only if a real leak remains. [D22-cli] [D22-test]
-   [D26-test]
-7. **Pitfalls to verify during the port:** check count must stay at least 350
-   (existing 11 files; issue acceptance counts); assert on stable substrings or
-   structured outputs rather than full CLI prose; avoid snapshots of reporter
-   or human CLI output; if a snapshot is used, check in the `.snapshot` file and
-   remember first run fails until generated with `--test-update-snapshots`;
-   sharding/concurrency should not be added until measured on CI hardware.
-   [L7] [D22-test] [D26-test]
+   unique temp workspace per test so file concurrency is safe; do not use
+   `isolation: 'none'` for env/cwd-mutating tests. Use async `spawn`/`execFile`
+   with explicit timeout rather than synchronous blocking calls inside one test,
+   because `--test-timeout` cannot interrupt a blocked event loop. Clean up in
+   `after`/`t.after`, and use `--test-force-exit` only if a real leak remains.
+   [D22-cli] [D22-test] [D26-test]
+7. **Pitfalls to verify during maintenance:** keep behavior coverage from the
+   migrated suite; assert on stable substrings or structured outputs rather than
+   full CLI prose; avoid snapshots of reporter or human CLI output; remember
+   first-run snapshot failures need `--test-update-snapshots`; measure before
+   tuning concurrency or sharding. [L7] [D22-test] [D26-test]
 
 ## Local experiment log
 

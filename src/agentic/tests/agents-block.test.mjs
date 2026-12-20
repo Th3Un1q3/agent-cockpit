@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createWorkspace, repoRoot } from "./harness.mjs";
+import { createWorkspace } from "./harness.mjs";
 import {
   applyToFile,
   hasMarkers,
@@ -86,5 +86,4 @@ test("agents-block CLI", () => {
   assert.match(printed.stdout, /Use `just` for everything/);
   const bad = ws.runScript("scripts/agents-block.mjs", [ws.root, "--bogus"]);
   assert.equal(bad.status, 2);
-  assert.ok(repoRoot.length > 0);
 });

@@ -1,6 +1,5 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import {
   appendFileSync,
@@ -9,21 +8,15 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { dirname, join } from "node:path";
 import { createWorkspace, repoRoot } from "./harness.mjs";
 
 const ws = createWorkspace({ scaffold: false });
 const skillScripts = join(repoRoot, "skills/manage-skills/scripts");
 const upstream = ws.path("upstream");
 mkdirSync(upstream, { recursive: true });
-
-// The shebang in the fake npx stub resolves `node` through PATH.
-if (!existsSync(join(ws.bin, "node"))) {
-  symlinkSync(process.execPath, join(ws.bin, "node"));
-}
 
 // --- Fake `skills` CLI (stands in for npx skills@<version>) -----------------
 const FAKE_NPX = String.raw`#!/usr/bin/env node
@@ -249,43 +242,6 @@ after(async () => {
 });
 
 // --- Helpers -----------------------------------------------------------------
-function runAsync(command, args, { cwd = ws.root, env = {}, timeout = 30_000 } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(command, args, {
-        cwd: resolvePath(ws.root, cwd),
-        env: ws.env(env),
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      const text = String(error);
-      resolve({ command, args, status: null, signal: null, stdout: "", stderr: text, output: text, ok: false });
-      return;
-    }
-    let stdout = "";
-    let stderr = "";
-    let settled = false;
-    let timer = null;
-    const finish = (status, signal) => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      resolve({ command, args, status, signal, stdout, stderr, output: `${stdout}${stderr}`, ok: status === 0 });
-    };
-    timer = setTimeout(() => {
-      stderr += `\n[timed out after ${timeout}ms]`;
-      child.kill("SIGKILL");
-    }, timeout);
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
-    child.on("error", (error) => { stderr += String(error); finish(null, null); });
-    child.on("close", (code, signal) => finish(code, signal));
-  });
-}
-
 function git(root, args) {
   return ws.run("git", args, { cwd: root, timeout: 20_000 });
 }
@@ -308,7 +264,7 @@ function commitAll(root) {
 }
 
 async function manage(root, script, ...args) {
-  return runAsync(process.execPath, [join(skillScripts, script), "--root", root, ...args], {
+  return ws.runAsync(process.execPath, [join(skillScripts, script), "--root", root, ...args], {
     cwd: root,
     env: {
       PATH: ws.bin,
