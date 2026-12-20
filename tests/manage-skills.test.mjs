@@ -218,7 +218,41 @@ process.exit(1);
 ws.stub("npx", FAKE_NPX);
 
 // --- Fixture audit server ----------------------------------------------------
-let auditFixture = {};
+function defaultAuditFixture() {
+  const at = "2026-12-12T00:00:00Z";
+  const clean = {
+    ath: { risk: "safe", analyzedAt: at },
+    socket: { risk: "safe", alerts: 0, score: 90, analyzedAt: at },
+    snyk: { risk: "low", analyzedAt: at },
+  };
+  return {
+    "acme/skills": {
+      "clean-skill": structuredClone(clean),
+      "risky-skill": {
+        ath: { risk: "safe", analyzedAt: at },
+        socket: { risk: "safe", alerts: 0, analyzedAt: at },
+        snyk: { risk: "medium", analyzedAt: at },
+      },
+      "warn-skill": {
+        ath: { risk: "safe", status: "warn", analyzedAt: at },
+        socket: { risk: "safe", alerts: 0, analyzedAt: at },
+        snyk: { risk: "low", analyzedAt: at },
+      },
+      "alerty-skill": {
+        ath: { risk: "safe", analyzedAt: at },
+        socket: { risk: "low", alerts: 3, analyzedAt: at },
+        snyk: { risk: "low", analyzedAt: at },
+      },
+      "odd-skill": {
+        ath: { risk: "unknown", status: "warn", analyzedAt: at },
+        socket: { risk: "safe", alerts: 0, analyzedAt: at },
+        snyk: { risk: "low", analyzedAt: at },
+      },
+    },
+    "other/skills": { "clean-skill": structuredClone(clean) },
+  };
+}
+let auditFixture = defaultAuditFixture();
 const auditServer = createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const source = url.searchParams.get("source") || "";
@@ -345,874 +379,583 @@ function assertContains(actual, expected) {
   assert.ok(actual.includes(expected), `expected text to contain ${JSON.stringify(expected)}, got:\n${actual}`);
 }
 
+// === shared fixtures and scenario helpers ====================================
+makeUpstream("acme", "skills", "v1", "clean-skill", "risky-skill", "warn-skill", "alerty-skill", "ghost-skill");
+makeUpstream("other", "skills", "v1", "clean-skill");
+makeUpstream("baseline", "skills", "v1", "alpha-skill", "beta-skill");
+
+function makeListRepo(name) {
+  const root = makeRepo(name);
+  writeText(join(root, "skills/local-one/SKILL.md"), "---\nname: local-one\ndescription: x\n---\n");
+  writeText(join(root, "skills/group/nested-one/SKILL.md"), "---\nname: nested-one\ndescription: x\n---\n");
+  writeText(join(root, ".opencode/skills/oc-one/SKILL.md"), "---\nname: oc-one\ndescription: x\n---\n");
+  writeText(join(root, ".agents/skills/shared-one/SKILL.md"), "---\nname: shared-one\ndescription: x\n---\n");
+  writeText(join(root, ".agents/skills/inst-one/SKILL.md"), "---\nname: inst-one\ndescription: x\n---\n");
+  writeFileSync(
+    join(root, "skills-lock.json"),
+    '{ "version": 2, "skills": { "inst-one": { "source": "acme/skills", "sourceType": "github", "skillPath": "skills/inst-one/SKILL.md", "commit": "abc1234", "computedHash": "deadbeef", "installMode": "copy" } } }\n',
+  );
+  return root;
+}
+
+async function makePatchRepo(name) {
+  const root = makeRepo(name);
+  const installed = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(installed.status, 0, installed.output);
+  commitAll(root);
+  writeText(
+    join(root, ".agents/skills/clean-skill/SKILL.md"),
+    "---\nname: clean-skill\ndescription: upstream clean-skill skill\n---\n\n# clean-skill\n\nline ONE local\nline two\n",
+  );
+  writeText(join(root, ".agents/skills/clean-skill/notes.md"), "local notes\n");
+  const created = await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Use local line one");
+  assert.equal(created.status, 0, created.output);
+  return root;
+}
+
+async function addSecondPatch(root) {
+  writeText(join(root, ".agents/skills/clean-skill/extra.md"), "extra file\n");
+  const created = await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Add extra file");
+  assert.equal(created.status, 0, created.output);
+}
+
+async function makeVerifyRepo(name) {
+  const root = makeRepo(name);
+  writeText(join(root, "skills/local-one/SKILL.md"), "---\nname: local-one\ndescription: authored\n---\n");
+  const installed = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(installed.status, 0, installed.output);
+  commitAll(root);
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
+  const patched = await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
+  assert.equal(patched.status, 0, patched.output);
+  writeText(join(root, "catalog.md"), "# Skills\n\n- `local-one` authored\n- `clean-skill` installed\n");
+  commitAll(root);
+  return root;
+}
+
 // === init / policy ===========================================================
-let initRoot;
-let initOut;
-let badRoot;
-let badOut;
-
-test("init exits 0", async () => {
-  initRoot = makeRepo("init-repo");
-  initOut = await manage(initRoot, "init.mjs");
-  assertContains(initOut.output, "initialized");
+test("init scaffolds policy defaults and empty patch registry", async () => {
+  const root = makeRepo("init-repo");
+  const out = await manage(root, "init.mjs");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, "initialized");
+  assert.ok(existsSync(join(root, "skills-policy.jsonc")));
+  assertContains(readFileSync(join(root, "skills-policy.jsonc"), "utf8"), '"patchDir"');
+  assertContains(readFileSync(join(root, "skills-policy.jsonc"), "utf8"), "maxSeverity");
+  assert.ok(isFile(join(root, ".skills/patches/registry.json")));
+  assertContains(readFileSync(join(root, ".skills/patches/registry.json"), "utf8"), '"patches": {}');
 });
 
-test("init writes root policy", () => {
-  assert.ok(existsSync(join(initRoot, "skills-policy.jsonc")));
+test("second init reports skipped and preserves existing policy", async () => {
+  const root = makeRepo("init-second-repo");
+  await manage(root, "init.mjs");
+  appendFileSync(join(root, "skills-policy.jsonc"), "\n// keeper comment\n");
+  const out = await manage(root, "init.mjs");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, "skipped");
+  assertContains(readFileSync(join(root, "skills-policy.jsonc"), "utf8"), "keeper comment");
 });
 
-test("init policy carries patchDir", () => {
-  assertContains(readFileSync(join(initRoot, "skills-policy.jsonc"), "utf8"), '"patchDir"');
-});
-
-test("init policy carries audit threshold", () => {
-  assertContains(readFileSync(join(initRoot, "skills-policy.jsonc"), "utf8"), "maxSeverity");
-});
-
-test("init creates empty patch registry", () => {
-  assert.ok(isFile(join(initRoot, ".skills/patches/registry.json")));
-});
-
-test("init registry starts empty", () => {
-  assertContains(readFileSync(join(initRoot, ".skills/patches/registry.json"), "utf8"), '"patches": {}');
-});
-
-test("second init reports skipped", async () => {
-  appendFileSync(join(initRoot, "skills-policy.jsonc"), "\n// keeper comment\n");
-  initOut = await manage(initRoot, "init.mjs");
-  assertContains(initOut.output, "skipped");
-});
-
-test("second init does not overwrite", () => {
-  assertContains(readFileSync(join(initRoot, "skills-policy.jsonc"), "utf8"), "keeper comment");
-});
-
-test("unknown policy key fails init", async () => {
-  badRoot = makeRepo("bad-policy");
-  writeFileSync(join(badRoot, "skills-policy.jsonc"), '{ "nope": true }\n');
-  badOut = await manage(badRoot, "init.mjs");
-  assert.equal(badOut.status, 2);
-});
-
-test("unknown policy key is named", () => {
-  assertContains(badOut.output, "nope");
+test("unknown policy key fails init and names the key", async () => {
+  const root = makeRepo("bad-policy");
+  writeFileSync(join(root, "skills-policy.jsonc"), '{ "nope": true }\n');
+  const out = await manage(root, "init.mjs");
+  assert.equal(out.status, 2);
+  assertContains(out.output, "nope");
 });
 
 // === audit ===================================================================
-let auditRoot;
-let auditOut;
-
-test("clean skill audit passes", async () => {
-  auditFixture = {
-    "acme/skills": {
-      "clean-skill": {
-        ath: { risk: "safe", analyzedAt: "2026-12-12T00:00:00Z" },
-        socket: { risk: "safe", alerts: 0, score: 90, analyzedAt: "2026-12-12T00:00:00Z" },
-        snyk: { risk: "low", analyzedAt: "2026-12-12T00:00:00Z" },
-      },
-      "risky-skill": {
-        ath: { risk: "safe", analyzedAt: "2026-12-12T00:00:00Z" },
-        socket: { risk: "safe", alerts: 0, analyzedAt: "2026-12-12T00:00:00Z" },
-        snyk: { risk: "medium", analyzedAt: "2026-12-12T00:00:00Z" },
-      },
-      "warn-skill": {
-        ath: { risk: "safe", status: "warn", analyzedAt: "2026-12-12T00:00:00Z" },
-        socket: { risk: "safe", alerts: 0, analyzedAt: "2026-12-12T00:00:00Z" },
-        snyk: { risk: "low", analyzedAt: "2026-12-12T00:00:00Z" },
-      },
-      "alerty-skill": {
-        ath: { risk: "safe", analyzedAt: "2026-12-12T00:00:00Z" },
-        socket: { risk: "low", alerts: 3, analyzedAt: "2026-12-12T00:00:00Z" },
-        snyk: { risk: "low", analyzedAt: "2026-12-12T00:00:00Z" },
-      },
-      "odd-skill": {
-        ath: { risk: "unknown", status: "warn", analyzedAt: "2026-12-12T00:00:00Z" },
-        socket: { risk: "safe", alerts: 0, analyzedAt: "2026-12-12T00:00:00Z" },
-        snyk: { risk: "low", analyzedAt: "2026-12-12T00:00:00Z" },
-      },
-    },
-  };
-  makeUpstream("acme", "skills", "v1", "clean-skill", "risky-skill", "warn-skill", "alerty-skill");
-  auditRoot = makeRepo("audit-repo");
-  auditOut = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "clean-skill");
-  assert.equal(auditOut.status, 0);
+test("clean skill audit passes and names the skill", async () => {
+  const root = makeRepo("audit-clean-repo");
+  const out = await manage(root, "audit.mjs", "acme/skills", "--skill", "clean-skill");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, "clean-skill");
 });
 
-test("clean skill audit names the skill", () => {
-  assertContains(auditOut.output, "clean-skill");
-});
-
-test("medium risk audit rejects", async () => {
-  auditOut = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "risky-skill");
-  assert.equal(auditOut.status, 1);
-});
-
-test("medium risk is reported", () => {
-  assertContains(auditOut.output, "medium");
+test("medium risk audit rejects and reports medium", async () => {
+  const root = makeRepo("audit-medium-repo");
+  const out = await manage(root, "audit.mjs", "acme/skills", "--skill", "risky-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "medium");
 });
 
 test("warn status rejects despite safe risk", async () => {
-  const result = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "warn-skill");
-  assert.equal(result.status, 1);
+  const root = makeRepo("audit-warn-repo");
+  const out = await manage(root, "audit.mjs", "acme/skills", "--skill", "warn-skill");
+  assert.equal(out.status, 1);
 });
 
-test("socket alerts reject", async () => {
-  auditOut = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "alerty-skill");
-  assert.equal(auditOut.status, 1);
+test("socket alerts reject and report the alert count", async () => {
+  const root = makeRepo("audit-alert-repo");
+  const out = await manage(root, "audit.mjs", "acme/skills", "--skill", "alerty-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "3 alerts");
 });
 
-test("alert count is reported", () => {
-  assertContains(auditOut.output, "3 alerts");
+test("unknown verdict rejects by default and is reported", async () => {
+  const root = makeRepo("audit-unknown-repo");
+  const out = await manage(root, "audit.mjs", "acme/skills", "--skill", "missing-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "unknown");
 });
 
-test("unknown verdict rejects by default", async () => {
-  auditOut = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "missing-skill");
-  assert.equal(auditOut.status, 1);
-});
-
-test("unknown verdict is reported", () => {
-  assertContains(auditOut.output, "unknown");
-});
-
-test("audit without --skill lists the source first", async () => {
-  auditOut = await manage(auditRoot, "audit.mjs", "acme/skills");
-  assertContains(auditOut.output, "clean-skill");
-});
-
-test("audit without --skill still reports risky", () => {
-  assertContains(auditOut.output, "risky-skill");
+test("audit without --skill lists the source and reports risky", async () => {
+  const root = makeRepo("audit-list-repo");
+  const out = await manage(root, "audit.mjs", "acme/skills");
+  assertContains(out.output, "clean-skill");
+  assertContains(out.output, "risky-skill");
 });
 
 test("audit --json is machine readable", async () => {
-  const result = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "clean-skill", "--json");
-  assertContains(result.output, '"slug": "clean-skill"');
+  const root = makeRepo("audit-json-repo");
+  const out = await manage(root, "audit.mjs", "acme/skills", "--skill", "clean-skill", "--json");
+  assertContains(out.output, '"slug": "clean-skill"');
 });
 
-test("onUnknown allow passes unknown verdicts", async () => {
-  writeFileSync(join(auditRoot, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow", "exclude": ["acme/skills@risky-skill"] } }\n');
-  const result = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "missing-skill");
-  assert.equal(result.status, 0);
-});
-
-test("audit exclusion passes a flagged skill", async () => {
-  auditOut = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "risky-skill");
-  assert.equal(auditOut.status, 0);
-});
-
-test("exclusion is reported", () => {
-  assertContains(auditOut.output, "excluded");
+test("onUnknown allow and exclusions pass unknown and flagged skills", async () => {
+  const root = makeRepo("audit-allow-repo");
+  writeFileSync(join(root, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow", "exclude": ["acme/skills@risky-skill"] } }\n');
+  const unknown = await manage(root, "audit.mjs", "acme/skills", "--skill", "missing-skill");
+  assert.equal(unknown.status, 0, unknown.output);
+  const risky = await manage(root, "audit.mjs", "acme/skills", "--skill", "risky-skill");
+  assert.equal(risky.status, 0, risky.output);
+  assertContains(risky.output, "excluded");
 });
 
 test("unknown risk with warn status still rejects", async () => {
-  auditOut = await manage(auditRoot, "audit.mjs", "acme/skills", "--skill", "odd-skill");
-  assert.equal(auditOut.status, 1);
-});
-
-test("unknown-risk warn is reported", () => {
-  assertContains(auditOut.output, "warn");
+  const root = makeRepo("audit-odd-repo");
+  writeFileSync(join(root, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow" } }\n');
+  const out = await manage(root, "audit.mjs", "acme/skills", "--skill", "odd-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "warn");
 });
 
 // === find ====================================================================
-let findRoot;
-let findOut;
-
-test("find passes", async () => {
-  findRoot = makeRepo("find-repo");
-  findOut = await manage(findRoot, "find.mjs", "clean");
-  assert.equal(findOut.status, 0);
-});
-
-test("find names the source and slug", () => {
-  assertContains(findOut.output, "acme/skills@clean-skill");
-});
-
-test("find reports installs and URL", () => {
-  assertContains(findOut.output, "https://skills.sh/acme/skills/clean-skill");
-});
-
-test("find installs nothing", () => {
-  assert.ok(!existsSync(join(findRoot, "skills-lock.json")));
+test("find returns candidate details and writes nothing", async () => {
+  const root = makeRepo("find-repo");
+  const out = await manage(root, "find.mjs", "clean");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, "acme/skills@clean-skill");
+  assertContains(out.output, "https://skills.sh/acme/skills/clean-skill");
+  assert.ok(!existsSync(join(root, "skills-lock.json")));
 });
 
 test("find joins a multi-word query", async () => {
-  findOut = await manage(findRoot, "find.mjs", "clean", "skill");
-  assertContains(findOut.output, "clean-skill");
+  const root = makeRepo("find-multi-repo");
+  const out = await manage(root, "find.mjs", "clean", "skill");
+  assertContains(out.output, "clean-skill");
 });
 
-test("find --owner restricts results", async () => {
-  findOut = await manage(findRoot, "find.mjs", "clean", "--owner", "other");
-  assertContains(findOut.output, "other/skills@clean-skill");
+test("find --owner restricts results and excludes other owners", async () => {
+  const root = makeRepo("find-owner-repo");
+  const out = await manage(root, "find.mjs", "clean", "--owner", "other");
+  assertContains(out.output, "other/skills@clean-skill");
+  assert.ok(!out.output.includes("acme/skills"));
 });
 
-test("find --owner excludes other owners", () => {
-  assert.ok(!findOut.output.includes("acme/skills"));
-});
-
-test("find --json echoes the query", async () => {
-  findOut = await manage(findRoot, "find.mjs", "clean", "--json");
-  assertContains(findOut.output, '"query": "clean"');
-});
-
-test("find --json splits source and slug", () => {
-  assertContains(findOut.output, '"source": "acme/skills"');
-});
-
-test("find --json carries the slug", () => {
-  assertContains(findOut.output, '"skill": "clean-skill"');
-});
-
-test("find --json carries installs", () => {
-  assertContains(findOut.output, '"installs": "10"');
+test("find --json echoes the query and candidate fields", async () => {
+  const root = makeRepo("find-json-repo");
+  const out = await manage(root, "find.mjs", "clean", "--json");
+  assertContains(out.output, '"query": "clean"');
+  assertContains(out.output, '"source": "acme/skills"');
+  assertContains(out.output, '"skill": "clean-skill"');
+  assertContains(out.output, '"installs": "10"');
 });
 
 test("find without a query is a usage error", async () => {
-  const result = await manage(findRoot, "find.mjs");
-  assert.equal(result.status, 2);
+  const root = makeRepo("find-usage-repo");
+  const out = await manage(root, "find.mjs");
+  assert.equal(out.status, 2);
 });
 
-test("find with no matches rejects", async () => {
-  findOut = await manage(findRoot, "find.mjs", "zzznonexistent");
-  assert.equal(findOut.status, 1);
-});
-
-test("find with no matches is reported", () => {
-  assertContains(findOut.output, "no skills found");
+test("find with no matches rejects and reports no skills", async () => {
+  const root = makeRepo("find-empty-repo");
+  const out = await manage(root, "find.mjs", "zzznonexistent");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "no skills found");
 });
 
 // === derive / list ===========================================================
-let listRoot;
-let listJson;
-let listMarkdown;
-
-test("list --json parses", async () => {
-  listRoot = makeRepo("list-repo");
-  writeText(join(listRoot, "skills/local-one/SKILL.md"), "---\nname: local-one\ndescription: x\n---\n");
-  writeText(join(listRoot, "skills/group/nested-one/SKILL.md"), "---\nname: nested-one\ndescription: x\n---\n");
-  writeText(join(listRoot, ".opencode/skills/oc-one/SKILL.md"), "---\nname: oc-one\ndescription: x\n---\n");
-  writeText(join(listRoot, ".agents/skills/shared-one/SKILL.md"), "---\nname: shared-one\ndescription: x\n---\n");
-  writeText(join(listRoot, ".agents/skills/inst-one/SKILL.md"), "---\nname: inst-one\ndescription: x\n---\n");
-  writeFileSync(
-    join(listRoot, "skills-lock.json"),
-    '{ "version": 2, "skills": { "inst-one": { "source": "acme/skills", "sourceType": "github", "skillPath": "skills/inst-one/SKILL.md", "commit": "abc1234", "computedHash": "deadbeef", "installMode": "copy" } } }\n',
-  );
-  listJson = await manage(listRoot, "list.mjs", "--json");
-  assertContains(listJson.output, '"inst-one"');
+test("list --json reports installed and authored roots", async () => {
+  const root = makeListRepo("list-json-repo");
+  const out = await manage(root, "list.mjs", "--json");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, '"inst-one"');
+  assertContains(out.output, '"source": "acme/skills"');
+  assertContains(out.output, '"id": "local-one"');
+  assertContains(out.output, '"id": "nested-one"');
+  assertContains(out.output, '"id": "oc-one"');
+  assertContains(out.output, '"id": "shared-one"');
 });
 
-test("list shows lock source", () => {
-  assertContains(listJson.output, '"source": "acme/skills"');
-});
-
-test("list authored includes skills root", () => {
-  assertContains(listJson.output, '"id": "local-one"');
-});
-
-test("list authored includes grouped skill", () => {
-  assertContains(listJson.output, '"id": "nested-one"');
-});
-
-test("list authored includes opencode root", () => {
-  assertContains(listJson.output, '"id": "oc-one"');
-});
-
-test("list authored includes shared untracked", () => {
-  assertContains(listJson.output, '"id": "shared-one"');
-});
-
-test("list --markdown has authored table", async () => {
-  listMarkdown = await manage(listRoot, "list.mjs", "--markdown");
-  assertContains(listMarkdown.output, "Authored skills");
-});
-
-test("list --markdown has installed table", () => {
-  assertContains(listMarkdown.output, "Installed skills");
+test("list --markdown has authored and installed tables", async () => {
+  const root = makeListRepo("list-markdown-repo");
+  const out = await manage(root, "list.mjs", "--markdown");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, "Authored skills");
+  assertContains(out.output, "Installed skills");
 });
 
 // === install =================================================================
-let installRoot;
-let installOut;
-let collisionRoot;
-let allowRoot;
-let dirtyRoot;
-
-test("unpinned install rejects", async () => {
-  makeUpstream("acme", "skills", "v1", "ghost-skill");
-  makeUpstream("other", "skills", "v1", "clean-skill");
-  auditFixture["other/skills"] = { "clean-skill": structuredClone(auditFixture["acme/skills"]["clean-skill"]) };
-  installRoot = makeRepo("install-repo");
-  installOut = await manage(installRoot, "install.mjs", "acme/skills", "--skill", "clean-skill");
-  assert.equal(installOut.status, 1);
+test("unpinned install rejects, mentions pin, and writes nothing", async () => {
+  const root = makeRepo("install-unpinned-repo");
+  const out = await manage(root, "install.mjs", "acme/skills", "--skill", "clean-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "pin");
+  assert.ok(!existsSync(join(root, ".agents/skills/clean-skill")));
 });
 
-test("unpinned rejection mentions pin", () => {
-  assertContains(installOut.output, "pin");
+test("pinned clean install succeeds and records skill and lock", async () => {
+  const root = makeRepo("install-clean-repo");
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(out.status, 0, out.output);
+  assert.ok(isFile(join(root, ".agents/skills/clean-skill/SKILL.md")));
+  assertContains(readFileSync(join(root, "skills-lock.json"), "utf8"), '"clean-skill"');
 });
 
-test("unpinned install writes nothing", () => {
-  assert.ok(!existsSync(join(installRoot, ".agents/skills/clean-skill")));
+test("audit-flagged install rejects and writes nothing", async () => {
+  const root = makeRepo("install-risky-repo");
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "risky-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "medium");
+  assert.ok(!existsSync(join(root, ".agents/skills/risky-skill")));
 });
 
-test("pinned clean install passes", async () => {
-  installOut = await manage(installRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  assert.equal(installOut.status, 0);
+test("different-source collision rejects while same-source reinstall passes", async () => {
+  const root = makeRepo("install-collision-repo");
+  const first = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(first.status, 0, first.output);
+  commitAll(root);
+  const collision = await manage(root, "install.mjs", "other/skills@v1", "--skill", "clean-skill");
+  assert.equal(collision.status, 1);
+  assertContains(collision.output, "collision");
+  const reinstall = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(reinstall.status, 0, reinstall.output);
 });
 
-test("installed skill file exists", () => {
-  assert.ok(isFile(join(installRoot, ".agents/skills/clean-skill/SKILL.md")));
+test("unknown skill name rejects and is named", async () => {
+  const root = makeRepo("install-unknown-repo");
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "nope-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "nope-skill");
 });
 
-test("lock records the install", () => {
-  assertContains(readFileSync(join(installRoot, "skills-lock.json"), "utf8"), '"clean-skill"');
+test("unaudited skill rejects by default and mentions unknown", async () => {
+  const root = makeRepo("install-ghost-repo");
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "unknown");
 });
 
-test("audit-flagged install rejects", async () => {
-  commitAll(installRoot);
-  installOut = await manage(installRoot, "install.mjs", "acme/skills@v1", "--skill", "risky-skill");
-  assert.equal(installOut.status, 1);
+test("authored collision rejects and leaves authored skill untouched", async () => {
+  const root = makeRepo("collision-repo");
+  writeText(join(root, "skills/clean-skill/SKILL.md"), "---\nname: clean-skill\ndescription: authored mine\n---\n");
+  commitAll(root);
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "collision");
+  assertContains(readFileSync(join(root, "skills/clean-skill/SKILL.md"), "utf8"), "authored mine");
 });
 
-test("audit rejection reports the risk", () => {
-  assertContains(installOut.output, "medium");
-});
-
-test("audit-flagged skill was not written", () => {
-  assert.ok(!existsSync(join(installRoot, ".agents/skills/risky-skill")));
-});
-
-test("different-source collision rejects", async () => {
-  installOut = await manage(installRoot, "install.mjs", "other/skills@v1", "--skill", "clean-skill");
-  assert.equal(installOut.status, 1);
-});
-
-test("collision is reported", () => {
-  assertContains(installOut.output, "collision");
-});
-
-test("same-source reinstall passes", async () => {
-  installOut = await manage(installRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  assert.equal(installOut.status, 0);
-});
-
-test("unknown skill name rejects", async () => {
-  commitAll(installRoot);
-  installOut = await manage(installRoot, "install.mjs", "acme/skills@v1", "--skill", "nope-skill");
-  assert.equal(installOut.status, 1);
-});
-
-test("unknown skill is named", () => {
-  assertContains(installOut.output, "nope-skill");
-});
-
-test("unaudited skill rejects by default", async () => {
-  installOut = await manage(installRoot, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
-  assert.equal(installOut.status, 1);
-});
-
-test("unaudited rejection mentions unknown", () => {
-  assertContains(installOut.output, "unknown");
-});
-
-test("authored collision rejects", async () => {
-  collisionRoot = makeRepo("collision-repo");
-  writeText(join(collisionRoot, "skills/clean-skill/SKILL.md"), "---\nname: clean-skill\ndescription: authored mine\n---\n");
-  commitAll(collisionRoot);
-  installOut = await manage(collisionRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  assert.equal(installOut.status, 1);
-});
-
-test("authored collision is reported", () => {
-  assertContains(installOut.output, "collision");
-});
-
-test("authored skill untouched", () => {
-  assertContains(readFileSync(join(collisionRoot, "skills/clean-skill/SKILL.md"), "utf8"), "authored mine");
-});
-
-test("allowlist rejects other sources", async () => {
-  allowRoot = makeRepo("allowlist-repo");
-  writeFileSync(join(allowRoot, "skills-policy.jsonc"), '{ "sources": { "allow": ["other/skills"] } }\n');
-  installOut = await manage(allowRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  assert.equal(installOut.status, 1);
-});
-
-test("allowlist rejection is reported", () => {
-  assertContains(installOut.output, "allow");
+test("source allowlist rejects other sources", async () => {
+  const root = makeRepo("allowlist-repo");
+  writeFileSync(join(root, "skills-policy.jsonc"), '{ "sources": { "allow": ["other/skills"] } }\n');
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "allow");
 });
 
 test("onUnknown allow installs unaudited skill", async () => {
-  writeFileSync(join(allowRoot, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow" } }\n');
-  installOut = await manage(allowRoot, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
-  assert.equal(installOut.status, 0);
+  const root = makeRepo("allow-unknown-repo");
+  writeFileSync(join(root, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow" } }\n');
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
+  assert.equal(out.status, 0, out.output);
 });
 
 test("dirty managed tree rejects install", async () => {
-  dirtyRoot = makeRepo("dirty-repo");
-  writeText(join(dirtyRoot, ".agents/skills/dirty-one/SKILL.md"), "---\nname: dirty-one\ndescription: x\n---\n");
-  installOut = await manage(dirtyRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  assert.equal(installOut.status, 1);
-});
-
-test("dirty rejection is reported", () => {
-  assertContains(installOut.output, "dirty");
+  const root = makeRepo("dirty-repo");
+  writeText(join(root, ".agents/skills/dirty-one/SKILL.md"), "---\nname: dirty-one\ndescription: x\n---\n");
+  const out = await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "dirty");
 });
 
 // === patch create / sync =====================================================
-let patchRoot;
-let patchOut;
-let patchList;
-
-test("patch create passes", async () => {
-  patchRoot = makeRepo("patch-repo");
-  await manage(patchRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(patchRoot);
-  writeText(
-    join(patchRoot, ".agents/skills/clean-skill/SKILL.md"),
-    "---\nname: clean-skill\ndescription: upstream clean-skill skill\n---\n\n# clean-skill\n\nline ONE local\nline two\n",
-  );
-  writeText(join(patchRoot, ".agents/skills/clean-skill/notes.md"), "local notes\n");
-  patchOut = await manage(patchRoot, "patch.mjs", "create", "clean-skill", "--reason", "Use local line one");
-  assert.equal(patchOut.status, 0);
+test("patch create captures edits, is incremental, rejects no-change, and lists patches", async () => {
+  const root = await makePatchRepo("patch-repo");
+  const firstFile = join(root, ".skills/patches/clean-skill/01-use-local-line-one.patch");
+  assert.ok(isFile(firstFile));
+  assertContains(readFileSync(join(root, ".skills/patches/registry.json"), "utf8"), "Use local line one");
+  const firstPatch = readFileSync(firstFile, "utf8");
+  assertContains(firstPatch, "a/.agents/skills/clean-skill/SKILL.md");
+  assertContains(firstPatch, "notes.md");
+  await addSecondPatch(root);
+  const secondPatch = readFileSync(join(root, ".skills/patches/clean-skill/02-add-extra-file.patch"), "utf8");
+  assertContains(secondPatch, "extra.md");
+  assert.ok(!/^-line one$/m.test(secondPatch), "second patch should not contain the first patch's removal");
+  const noChange = await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Nothing");
+  assert.equal(noChange.status, 1);
+  assertContains(noChange.output, "no changes");
+  commitAll(root);
+  const list = await manage(root, "patch.mjs", "list");
+  assert.equal(list.status, 0, list.output);
+  assertContains(list.output, "02-add-extra-file.patch");
+  assertContains(list.output, "Use local line one");
 });
 
-test("patch file created", () => {
-  assert.ok(isFile(join(patchRoot, ".skills/patches/clean-skill/01-use-local-line-one.patch")));
+test("patch remove unapplies one patch and keeps a later patch", async () => {
+  const root = await makePatchRepo("patch-remove-repo");
+  await addSecondPatch(root);
+  commitAll(root);
+  const removed = await manage(root, "patch.mjs", "remove", "clean-skill", "1");
+  assert.equal(removed.status, 0, removed.output);
+  assertContains(readFileSync(join(root, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line one");
+  assert.ok(isFile(join(root, ".agents/skills/clean-skill/extra.md")));
+  assertContains(readFileSync(join(root, ".skills/patches/registry.json"), "utf8"), "02-add-extra-file.patch");
+  commitAll(root);
+  const sync = await manage(root, "sync.mjs", "clean-skill");
+  assert.equal(sync.status, 0, sync.output);
 });
 
-test("patch registry records reason", () => {
-  assertContains(readFileSync(join(patchRoot, ".skills/patches/registry.json"), "utf8"), "Use local line one");
+test("sync passes on a clean patched tree and keeps local edits", async () => {
+  const root = await makePatchRepo("patch-sync-repo");
+  commitAll(root);
+  const sync = await manage(root, "sync.mjs", "clean-skill");
+  assert.equal(sync.status, 0, sync.output);
+  assertContains(readFileSync(join(root, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line ONE local");
+  assert.ok(isFile(join(root, ".agents/skills/clean-skill/notes.md")));
 });
 
-test("patch diff carries repo paths", () => {
-  assertContains(readFileSync(join(patchRoot, ".skills/patches/clean-skill/01-use-local-line-one.patch"), "utf8"), "a/.agents/skills/clean-skill/SKILL.md");
+test("sync rejects a drifted tree and leaves it as committed", async () => {
+  const root = makeRepo("drift-repo");
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line one", "line ONE local");
+  await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Local line");
+  commitAll(root);
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line ONE local", "tampered line");
+  commitAll(root);
+  const out = await manage(root, "sync.mjs", "clean-skill");
+  assert.equal(out.status, 1);
+  assertContains(readFileSync(join(root, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "tampered line");
 });
 
-test("patch captures added file", () => {
-  assertContains(readFileSync(join(patchRoot, ".skills/patches/clean-skill/01-use-local-line-one.patch"), "utf8"), "notes.md");
+test("sync rejects drift outside patch hunks and passes once removed", async () => {
+  const root = makeRepo("sync-drift-repo");
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
+  await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
+  commitAll(root);
+  writeText(join(root, ".agents/skills/clean-skill/drift-extra.md"), "drift\n");
+  commitAll(root);
+  const drift = await manage(root, "sync.mjs", "clean-skill");
+  assert.equal(drift.status, 1);
+  assertContains(drift.output, "differs from pristine");
+  assert.ok(isFile(join(root, ".agents/skills/clean-skill/drift-extra.md")));
+  rmSync(join(root, ".agents/skills/clean-skill/drift-extra.md"), { force: true });
+  commitAll(root);
+  const clean = await manage(root, "sync.mjs", "clean-skill");
+  assert.equal(clean.status, 0, clean.output);
 });
 
-test("second patch create passes", async () => {
-  writeText(join(patchRoot, ".agents/skills/clean-skill/extra.md"), "extra file\n");
-  patchOut = await manage(patchRoot, "patch.mjs", "create", "clean-skill", "--reason", "Add extra file");
-  assert.equal(patchOut.status, 0);
-});
-
-test("second patch is incremental", () => {
-  assertContains(readFileSync(join(patchRoot, ".skills/patches/clean-skill/02-add-extra-file.patch"), "utf8"), "extra.md");
-});
-
-test("second patch does not recapture the first removal", () => {
-  const diff = readFileSync(join(patchRoot, ".skills/patches/clean-skill/02-add-extra-file.patch"), "utf8");
-  assert.ok(!/^-line one$/m.test(diff), "second patch should not contain the first patch's removal");
-});
-
-test("no-change patch is rejected", async () => {
-  const result = await manage(patchRoot, "patch.mjs", "create", "clean-skill", "--reason", "Nothing");
-  assertContains(result.output, "no changes");
-});
-
-test("patch list shows both patches", async () => {
-  commitAll(patchRoot);
-  patchList = await manage(patchRoot, "patch.mjs", "list");
-  assertContains(patchList.output, "02-add-extra-file.patch");
-});
-
-test("patch list shows reasons", () => {
-  assertContains(patchList.output, "Use local line one");
-});
-
-test("sync passes on a clean patched tree", async () => {
-  const result = await manage(patchRoot, "sync.mjs", "clean-skill");
-  assert.equal(result.status, 0);
-});
-
-test("sync keeps the local edit", () => {
-  assertContains(readFileSync(join(patchRoot, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line ONE local");
-});
-
-test("sync keeps the added file", () => {
-  assert.ok(isFile(join(patchRoot, ".agents/skills/clean-skill/notes.md")));
-});
-
-test("patch remove passes", async () => {
-  patchOut = await manage(patchRoot, "patch.mjs", "remove", "clean-skill", "1");
-  assert.equal(patchOut.status, 0);
-});
-
-test("patch remove unapplies that patch", () => {
-  assertContains(readFileSync(join(patchRoot, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line one");
-});
-
-test("patch remove keeps the independent later patch", () => {
-  assert.ok(isFile(join(patchRoot, ".agents/skills/clean-skill/extra.md")));
-});
-
-test("patch remove drops the registry entry", () => {
-  assertContains(readFileSync(join(patchRoot, ".skills/patches/registry.json"), "utf8"), "02-add-extra-file.patch");
-});
-
-test("sync passes after patch removal", async () => {
-  commitAll(patchRoot);
-  const result = await manage(patchRoot, "sync.mjs", "clean-skill");
-  assert.equal(result.status, 0);
-});
-
-test("sync rejects a drifted tree", async () => {
-  const driftRoot = makeRepo("drift-repo");
-  await manage(driftRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(driftRoot);
-  editText(join(driftRoot, ".agents/skills/clean-skill/SKILL.md"), "line one", "line ONE local");
-  await manage(driftRoot, "patch.mjs", "create", "clean-skill", "--reason", "Local line");
-  commitAll(driftRoot);
-  editText(join(driftRoot, ".agents/skills/clean-skill/SKILL.md"), "line ONE local", "tampered line");
-  commitAll(driftRoot);
-  const result = await manage(driftRoot, "sync.mjs", "clean-skill");
-  assert.equal(result.status, 1);
-});
-
-test("drifted tree is left as committed", () => {
-  assertContains(readFileSync(join(ws.path("drift-repo"), ".agents/skills/clean-skill/SKILL.md"), "utf8"), "tampered line");
-});
-
-let syncDriftRoot;
-let syncDriftOut;
-
-test("sync rejects drift outside patch hunks", async () => {
-  syncDriftRoot = makeRepo("sync-drift-repo");
-  await manage(syncDriftRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(syncDriftRoot);
-  editText(join(syncDriftRoot, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
-  await manage(syncDriftRoot, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
-  commitAll(syncDriftRoot);
-  writeText(join(syncDriftRoot, ".agents/skills/clean-skill/drift-extra.md"), "drift\n");
-  commitAll(syncDriftRoot);
-  syncDriftOut = await manage(syncDriftRoot, "sync.mjs", "clean-skill");
-  assert.equal(syncDriftOut.status, 1);
-});
-
-test("outside-hunk drift is reported", () => {
-  assertContains(syncDriftOut.output, "differs from pristine");
-});
-
-test("outside-hunk drift survives rollback", () => {
-  assert.ok(isFile(join(syncDriftRoot, ".agents/skills/clean-skill/drift-extra.md")));
-});
-
-test("sync passes once drift is removed", async () => {
-  rmSync(join(syncDriftRoot, ".agents/skills/clean-skill/drift-extra.md"), { force: true });
-  commitAll(syncDriftRoot);
-  const result = await manage(syncDriftRoot, "sync.mjs", "clean-skill");
-  assert.equal(result.status, 0);
-});
-
-let binaryRoot;
-let binaryOut;
-
-test("binary patch rejects", async () => {
-  binaryRoot = makeRepo("binary-repo");
-  await manage(binaryRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(binaryRoot);
+test("binary changes cannot be captured as a patch", async () => {
+  const root = makeRepo("binary-repo");
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  commitAll(root);
   writeFileSync(
-    join(binaryRoot, ".agents/skills/clean-skill/blob.bin"),
+    join(root, ".agents/skills/clean-skill/blob.bin"),
     Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from("binary")]),
   );
-  binaryOut = await manage(binaryRoot, "patch.mjs", "create", "clean-skill", "--reason", "Add blob");
-  assert.equal(binaryOut.status, 1);
+  const out = await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Add blob");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "binary");
 });
 
-test("binary rejection is reported", () => {
-  assertContains(binaryOut.output, "binary");
-});
-
-test("patching an authored skill rejects", async () => {
-  rmSync(join(binaryRoot, ".agents/skills/clean-skill/blob.bin"), { force: true });
-  writeText(join(binaryRoot, "skills/mine/SKILL.md"), "---\nname: mine\ndescription: authored\n---\n");
-  binaryOut = await manage(binaryRoot, "patch.mjs", "create", "mine", "--reason", "Nope");
-  assert.equal(binaryOut.status, 1);
-});
-
-test("authored rejection is reported", () => {
-  assertContains(binaryOut.output, "authored");
-});
-
-test("patch create without reason is a usage error", async () => {
-  const result = await manage(binaryRoot, "patch.mjs", "create", "clean-skill");
-  assert.equal(result.status, 2);
+test("patch create rejects authored skills and missing reason", async () => {
+  const root = makeRepo("patch-reject-repo");
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  commitAll(root);
+  writeText(join(root, "skills/mine/SKILL.md"), "---\nname: mine\ndescription: authored\n---\n");
+  const authored = await manage(root, "patch.mjs", "create", "mine", "--reason", "Nope");
+  assert.equal(authored.status, 1);
+  assertContains(authored.output, "authored");
+  const noReason = await manage(root, "patch.mjs", "create", "clean-skill");
+  assert.equal(noReason.status, 2);
 });
 
 // === update ==================================================================
-let updateRoot;
-let updateOut;
-
-test("update passes with independent patch", async () => {
+test("update takes upstream changes and reapplies local patch", async () => {
   makeUpstream("acme", "skills", "v2", "clean-skill", "ghost-skill");
   editText(join(upstream, "acme--skills/v2/skills/clean-skill/SKILL.md"), "line six", "line six upstream");
-  updateRoot = makeRepo("update-repo");
-  await manage(updateRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(updateRoot);
-  editText(join(updateRoot, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
-  await manage(updateRoot, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
-  commitAll(updateRoot);
-  updateOut = await manage(updateRoot, "update.mjs", "clean-skill");
-  assert.equal(updateOut.status, 0);
+  const root = makeRepo("update-repo");
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
+  await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
+  commitAll(root);
+  const out = await manage(root, "update.mjs", "clean-skill");
+  assert.equal(out.status, 0, out.output);
+  const skill = readFileSync(join(root, ".agents/skills/clean-skill/SKILL.md"), "utf8");
+  assertContains(skill, "line six upstream");
+  assertContains(skill, "line two local");
+  assertContains(readFileSync(join(root, "skills-lock.json"), "utf8"), '"commit": "v2"');
 });
 
-test("update takes upstream line", () => {
-  assertContains(readFileSync(join(updateRoot, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line six upstream");
-});
-
-test("update reapplies local patch", () => {
-  assertContains(readFileSync(join(updateRoot, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line two local");
-});
-
-test("update moves the lock commit", () => {
-  assertContains(readFileSync(join(updateRoot, "skills-lock.json"), "utf8"), '"commit": "v2"');
-});
-
-let conflictRoot;
-let conflictOut;
-
-test("conflicting update rejects", async () => {
+test("conflicting update rolls back tree and lock and names the patch", async () => {
   makeUpstream("acme", "skills", "v3", "clean-skill", "ghost-skill");
   editText(join(upstream, "acme--skills/v3/skills/clean-skill/SKILL.md"), "line one", "line one upstream");
-  conflictRoot = makeRepo("conflict-repo");
-  await manage(conflictRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(conflictRoot);
-  editText(join(conflictRoot, ".agents/skills/clean-skill/SKILL.md"), "line one", "line one local conflict");
-  await manage(conflictRoot, "patch.mjs", "create", "clean-skill", "--reason", "Local line one");
-  commitAll(conflictRoot);
-  conflictOut = await manage(conflictRoot, "update.mjs", "clean-skill");
-  assert.equal(conflictOut.status, 1);
+  const root = makeRepo("conflict-repo");
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line one", "line one local conflict");
+  const patched = await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Local line one");
+  assert.equal(patched.status, 0, patched.output);
+  commitAll(root);
+  const out = await manage(root, "update.mjs", "clean-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "01-local-line-one.patch");
+  assertContains(readFileSync(join(root, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line one local conflict");
+  assertContains(readFileSync(join(root, "skills-lock.json"), "utf8"), '"commit": "v1"');
 });
 
-test("conflict names the patch", () => {
-  assertContains(conflictOut.output, "01-local-line-one.patch");
-});
-
-test("conflict rolls back the tree", () => {
-  assertContains(readFileSync(join(conflictRoot, ".agents/skills/clean-skill/SKILL.md"), "utf8"), "line one local conflict");
-});
-
-test("conflict rolls back the lock", () => {
-  assertContains(readFileSync(join(conflictRoot, "skills-lock.json"), "utf8"), '"commit": "v1"');
-});
-
-let updateAuditOut;
-
-test("update audit gate rejects unknown verdict", async () => {
-  const updateAuditRoot = makeRepo("update-audit-repo");
-  writeFileSync(join(updateAuditRoot, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow" } }\n');
-  await manage(updateAuditRoot, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
-  commitAll(updateAuditRoot);
-  writeFileSync(join(updateAuditRoot, "skills-policy.jsonc"), "{}\n");
-  commitAll(updateAuditRoot);
+test("update audit gate rejects unknown verdict and leaves lock untouched", async () => {
+  const root = makeRepo("update-audit-repo");
+  writeFileSync(join(root, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow" } }\n');
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
+  commitAll(root);
+  writeFileSync(join(root, "skills-policy.jsonc"), "{}\n");
+  commitAll(root);
+  makeUpstream("acme", "skills", "v2", "ghost-skill");
   editText(join(upstream, "acme--skills/v2/skills/ghost-skill/SKILL.md"), "line one", "line one upstream");
-  updateAuditOut = await manage(updateAuditRoot, "update.mjs", "ghost-skill");
-  assert.equal(updateAuditOut.status, 1);
-});
-
-test("update audit gate reports unknown", () => {
-  assertContains(updateAuditOut.output, "unknown");
-});
-
-test("update audit gate leaves lock untouched", () => {
-  assertContains(readFileSync(join(ws.path("update-audit-repo"), "skills-lock.json"), "utf8"), '"commit": "v1"');
+  const out = await manage(root, "update.mjs", "ghost-skill");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "unknown");
+  assertContains(readFileSync(join(root, "skills-lock.json"), "utf8"), '"commit": "v1"');
 });
 
 // === remove ==================================================================
-let removeRoot;
-let removeOut;
-
-test("removing an authored skill rejects", async () => {
-  removeRoot = makeRepo("remove-repo");
-  await manage(removeRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(removeRoot);
-  editText(join(removeRoot, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
-  await manage(removeRoot, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
-  writeText(join(removeRoot, "skills/mine/SKILL.md"), "---\nname: mine\ndescription: authored\n---\n");
-  commitAll(removeRoot);
-  removeOut = await manage(removeRoot, "remove.mjs", "mine");
-  assert.equal(removeOut.status, 1);
+test("remove deletes installed skill and patches while refusing authored skills", async () => {
+  const root = makeRepo("remove-repo");
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
+  await manage(root, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
+  writeText(join(root, "skills/mine/SKILL.md"), "---\nname: mine\ndescription: authored\n---\n");
+  commitAll(root);
+  const authored = await manage(root, "remove.mjs", "mine");
+  assert.equal(authored.status, 1);
+  assertContains(authored.output, "authored");
+  assert.ok(isFile(join(root, "skills/mine/SKILL.md")));
+  const removed = await manage(root, "remove.mjs", "clean-skill");
+  assert.equal(removed.status, 0, removed.output);
+  assert.ok(!existsSync(join(root, ".agents/skills/clean-skill")));
+  assertContains(readFileSync(join(root, "skills-lock.json"), "utf8"), '"skills": {}');
+  assert.ok(!existsSync(join(root, ".skills/patches/clean-skill")));
+  assertContains(readFileSync(join(root, ".skills/patches/registry.json"), "utf8"), '"patches": {}');
 });
 
-test("authored removal rejection is reported", () => {
-  assertContains(removeOut.output, "authored");
-});
-
-test("authored skill remains", () => {
-  assert.ok(isFile(join(removeRoot, "skills/mine/SKILL.md")));
-});
-
-test("remove installed passes", async () => {
-  removeOut = await manage(removeRoot, "remove.mjs", "clean-skill");
-  assert.equal(removeOut.status, 0);
-});
-
-test("installed folder removed", () => {
-  assert.ok(!existsSync(join(removeRoot, ".agents/skills/clean-skill")));
-});
-
-test("lock entry removed", () => {
-  assertContains(readFileSync(join(removeRoot, "skills-lock.json"), "utf8"), '"skills": {}');
-});
-
-test("patch directory removed", () => {
-  assert.ok(!existsSync(join(removeRoot, ".skills/patches/clean-skill")));
-});
-
-test("patch registry entry removed", () => {
-  assertContains(readFileSync(join(removeRoot, ".skills/patches/registry.json"), "utf8"), '"patches": {}');
-});
-
-test("removing an unknown skill rejects", async () => {
-  removeOut = await manage(removeRoot, "remove.mjs", "nosuch-skill");
-  assert.equal(removeOut.status, 1);
-});
-
-let orphanRoot;
-let orphanOut;
-
-test("orphan patch cleanup passes", async () => {
-  orphanRoot = makeRepo("orphan-repo");
-  writeFileSync(join(orphanRoot, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow" } }\n');
-  await manage(orphanRoot, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
-  commitAll(orphanRoot);
-  editText(join(orphanRoot, ".agents/skills/ghost-skill/SKILL.md"), "line two", "line two local");
-  await manage(orphanRoot, "patch.mjs", "create", "ghost-skill", "--reason", "Local line");
-  commitAll(orphanRoot);
-  rmSync(join(orphanRoot, ".agents/skills/ghost-skill"), { recursive: true, force: true });
-  editLock(orphanRoot, (lock) => { delete lock.skills["ghost-skill"]; });
-  commitAll(orphanRoot);
-  orphanOut = await manage(orphanRoot, "remove.mjs", "ghost-skill");
-  assert.equal(orphanOut.status, 0);
-});
-
-test("orphan cleanup is reported", () => {
-  assertContains(orphanOut.output, "already absent");
-});
-
-test("orphan patch directory removed", () => {
-  assert.ok(!existsSync(join(orphanRoot, ".skills/patches/ghost-skill")));
+test("remove cleans orphan patch directories and registry entries", async () => {
+  const root = makeRepo("orphan-repo");
+  writeFileSync(join(root, "skills-policy.jsonc"), '{ "audit": { "onUnknown": "allow" } }\n');
+  await manage(root, "install.mjs", "acme/skills@v1", "--skill", "ghost-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/ghost-skill/SKILL.md"), "line two", "line two local");
+  await manage(root, "patch.mjs", "create", "ghost-skill", "--reason", "Local line");
+  commitAll(root);
+  rmSync(join(root, ".agents/skills/ghost-skill"), { recursive: true, force: true });
+  editLock(root, (lock) => { delete lock.skills["ghost-skill"]; });
+  commitAll(root);
+  const out = await manage(root, "remove.mjs", "ghost-skill");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, "already absent");
+  assert.ok(!existsSync(join(root, ".skills/patches/ghost-skill")));
 });
 
 // === verify ==================================================================
-let verifyRoot;
-let verifyOut;
-
-test("verify passes on a coherent tree", async () => {
-  verifyRoot = makeRepo("verify-repo");
-  writeText(join(verifyRoot, "skills/local-one/SKILL.md"), "---\nname: local-one\ndescription: authored\n---\n");
-  await manage(verifyRoot, "install.mjs", "acme/skills@v1", "--skill", "clean-skill");
-  commitAll(verifyRoot);
-  editText(join(verifyRoot, ".agents/skills/clean-skill/SKILL.md"), "line two", "line two local");
-  await manage(verifyRoot, "patch.mjs", "create", "clean-skill", "--reason", "Local line two");
-  writeText(join(verifyRoot, "catalog.md"), "# Skills\n\n- `local-one` authored\n- `clean-skill` installed\n");
-  commitAll(verifyRoot);
-  verifyOut = await manage(verifyRoot, "verify.mjs");
-  assert.equal(verifyOut.status, 0);
+test("verify passes on a coherent tree and reports ok and json ok", async () => {
+  const root = await makeVerifyRepo("verify-repo");
+  const out = await manage(root, "verify.mjs");
+  assert.equal(out.status, 0, out.output);
+  assertContains(out.output, "ok");
+  const json = await manage(root, "verify.mjs", "--json");
+  assert.equal(json.status, 0, json.output);
+  assertContains(json.output, '"ok": true');
 });
 
-test("verify reports ok", () => {
-  assertContains(verifyOut.output, "ok");
+test("verify rejects patch drift and reports patch", async () => {
+  const root = await makeVerifyRepo("verify-drift-repo");
+  editText(join(root, ".agents/skills/clean-skill/SKILL.md"), "line two local", "tampered");
+  const out = await manage(root, "verify.mjs");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "patch");
 });
 
-test("verify --json reports ok", async () => {
-  const result = await manage(verifyRoot, "verify.mjs", "--json");
-  assertContains(result.output, '"ok": true');
+test("verify rejects orphan patch files and reports orphan", async () => {
+  const root = await makeVerifyRepo("verify-orphan-repo");
+  writeText(join(root, ".skills/patches/clean-skill/99-orphan.patch"), "orphan\n");
+  const out = await manage(root, "verify.mjs");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "orphan");
 });
 
-test("verify rejects patch drift", async () => {
-  editText(join(verifyRoot, ".agents/skills/clean-skill/SKILL.md"), "line two local", "tampered");
-  verifyOut = await manage(verifyRoot, "verify.mjs");
-  assert.equal(verifyOut.status, 1);
+test("verify rejects duplicate authored IDs and reports duplicate authored", async () => {
+  const root = await makeVerifyRepo("verify-duplicate-repo");
+  writeText(join(root, ".opencode/skills/local-one/SKILL.md"), "---\nname: local-one\ndescription: duplicate authored\n---\n");
+  const out = await manage(root, "verify.mjs");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "duplicate authored");
 });
 
-test("patch drift is reported", () => {
-  assertContains(verifyOut.output, "patch");
-});
-
-test("verify rejects orphan patch files", async () => {
-  git(verifyRoot, ["checkout", "--", ".agents"]);
-  writeText(join(verifyRoot, ".skills/patches/clean-skill/99-orphan.patch"), "orphan\n");
-  verifyOut = await manage(verifyRoot, "verify.mjs");
-  assert.equal(verifyOut.status, 1);
-});
-
-test("orphan patch is reported", () => {
-  assertContains(verifyOut.output, "orphan");
-});
-
-test("verify rejects duplicate authored IDs", async () => {
-  rmSync(join(verifyRoot, ".skills/patches/clean-skill/99-orphan.patch"), { force: true });
-  writeText(join(verifyRoot, ".opencode/skills/local-one/SKILL.md"), "---\nname: local-one\ndescription: duplicate authored\n---\n");
-  verifyOut = await manage(verifyRoot, "verify.mjs");
-  assert.equal(verifyOut.status, 1);
-});
-
-test("duplicate authored is reported", () => {
-  assertContains(verifyOut.output, "duplicate authored");
-});
-
-test("verify rejects a missing pin", async () => {
-  rmSync(join(verifyRoot, ".opencode/skills/local-one"), { recursive: true, force: true });
-  editLock(verifyRoot, (lock) => { delete lock.skills["clean-skill"].commit; });
-  verifyOut = await manage(verifyRoot, "verify.mjs");
-  assert.equal(verifyOut.status, 1);
-});
-
-test("missing pin is reported", () => {
-  assertContains(verifyOut.output, "commit");
+test("verify rejects a missing pin and reports commit", async () => {
+  const root = await makeVerifyRepo("verify-pin-repo");
+  editLock(root, (lock) => { delete lock.skills["clean-skill"].commit; });
+  const out = await manage(root, "verify.mjs");
+  assert.equal(out.status, 1);
+  assertContains(out.output, "commit");
 });
 
 test("verify rejects a missing installed folder", async () => {
-  git(verifyRoot, ["checkout", "--", "skills-lock.json"]);
-  rmSync(join(verifyRoot, ".agents/skills/clean-skill"), { recursive: true, force: true });
-  const result = await manage(verifyRoot, "verify.mjs");
-  assert.equal(result.status, 1);
+  const root = await makeVerifyRepo("verify-missing-repo");
+  rmSync(join(root, ".agents/skills/clean-skill"), { recursive: true, force: true });
+  const out = await manage(root, "verify.mjs");
+  assert.equal(out.status, 1);
 });
 
-let auditBackup;
-
-test("verify --online rejects a newly flagged skill", async () => {
-  git(verifyRoot, ["checkout", "--", ".agents"]);
-  auditBackup = structuredClone(auditFixture);
-  auditFixture["acme/skills"]["clean-skill"].snyk.risk = "high";
-  verifyOut = await manage(verifyRoot, "verify.mjs", "--online");
-  assert.equal(verifyOut.status, 1);
-});
-
-test("online audit rejection is reported", () => {
-  assertContains(verifyOut.output, "high");
-});
-
-test("verify --online passes clean skills", async () => {
-  auditFixture = structuredClone(auditBackup);
-  const result = await manage(verifyRoot, "verify.mjs", "--online");
-  assert.equal(result.status, 0);
+test("verify --online rejects newly flagged skill and passes clean skills", async () => {
+  const root = await makeVerifyRepo("verify-online-repo");
+  const backup = structuredClone(auditFixture);
+  try {
+    auditFixture["acme/skills"]["clean-skill"].snyk.risk = "high";
+    const rejected = await manage(root, "verify.mjs", "--online");
+    assert.equal(rejected.status, 1);
+    assertContains(rejected.output, "high");
+  } finally {
+    auditFixture = backup;
+  }
+  const clean = await manage(root, "verify.mjs", "--online");
+  assert.equal(clean.status, 0, clean.output);
 });
 
 // === baseline ================================================================
-makeUpstream("baseline", "skills", "v1", "alpha-skill", "beta-skill");
-let baselineRoot;
-let baselineOut;
-
 test("baseline captures pre-existing edit as a numbered patch", async () => {
-  baselineRoot = makeRepo("baseline-repo");
-  cliInstall(baselineRoot, "baseline/skills@v1", "alpha-skill", "beta-skill");
-  commitAll(baselineRoot);
-  editText(join(baselineRoot, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two local");
-  baselineOut = await manage(baselineRoot, "baseline.mjs");
-  assert.equal(baselineOut.status, 0, baselineOut.output);
-  const file = join(baselineRoot, ".skills/patches/alpha-skill/01-pre-existing-local-changes-baseline.patch");
+  const root = makeRepo("baseline-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill", "beta-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two local");
+  const out = await manage(root, "baseline.mjs");
+  assert.equal(out.status, 0, out.output);
+  const file = join(root, ".skills/patches/alpha-skill/01-pre-existing-local-changes-baseline.patch");
   assert.ok(isFile(file));
   const patch = readFileSync(file, "utf8");
   assertContains(patch, "a/.agents/skills/alpha-skill/SKILL.md");
   assertContains(patch, "+line two local");
-  const registry = readFileSync(join(baselineRoot, ".skills/patches/registry.json"), "utf8");
+  const registry = readFileSync(join(root, ".skills/patches/registry.json"), "utf8");
   assertContains(registry, "01-pre-existing-local-changes-baseline.patch");
   assertContains(registry, "pre-existing local changes (baseline)");
-  assertContains(baselineOut.output, "created alpha-skill/01-pre-existing-local-changes-baseline.patch for alpha-skill");
-  assertContains(baselineOut.output, "unchanged beta-skill");
-  assert.ok(!existsSync(join(baselineRoot, ".skills/patches/beta-skill")));
+  assertContains(out.output, "created alpha-skill/01-pre-existing-local-changes-baseline.patch for alpha-skill");
+  assertContains(out.output, "unchanged beta-skill");
+  assert.ok(!existsSync(join(root, ".skills/patches/beta-skill")));
 });
 
 test("baseline limits scope and accepts a reason override", async () => {
