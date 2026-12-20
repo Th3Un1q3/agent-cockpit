@@ -1,4 +1,11 @@
 {
   "version": 1,
-  "patches": {}
+  "patches": {
+    "implement": [
+      {
+        "file": "implement/01-claim-ticket-and-set-status-before-starting.patch",
+        "reason": "Claim ticket and set status before starting"
+      }
+    ]
+  }
 }
