@@ -47,6 +47,7 @@ const SHIPPED = new Map([
   ["mcp/servers.json", {}],
   ["scripts/agents-block.mjs", {}],
   ["scripts/doctor.mjs", {}],
+  ["scripts/grill-yes.sh", {}],
   ["scripts/mcp-check-lib.mjs", {}],
   ["scripts/mcp-check.mjs", {}],
   ["scripts/mcp-lib.mjs", {}],
