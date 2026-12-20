@@ -1,6 +1,7 @@
 // Shared test harness: temporary consumer-shaped workspaces, executable stubs,
 // environment setup, and command execution. Tests declare only what differs.
 
+import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
@@ -19,8 +20,13 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readManagedBlock, renderManagedBlock } from "../scripts/agents-block.mjs";
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export function assertManagedBlock(text) {
+  assert.equal(readManagedBlock(text)?.trim(), renderManagedBlock().trim());
+}
 
 const cleanupPaths = new Set();
 let cleanupRegistered = false;

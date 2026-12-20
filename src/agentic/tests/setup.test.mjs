@@ -11,7 +11,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { createWorkspace, repoRoot } from "./harness.mjs";
+import { assertManagedBlock, createWorkspace, repoRoot } from "./harness.mjs";
+import { replaceManagedBlock } from "../scripts/agents-block.mjs";
 
 const GH_STUB = `#!/usr/bin/env bash
 if [ "$1" = "--version" ]; then echo "gh version 9.9.9 (test)"; exit 0; fi
@@ -140,12 +141,9 @@ test("setup provisioning", async (t) => {
   ws.stub("sudo", SUDO_STUB);
 
   const agents = ws.read("AGENTS.md");
-  const start = agents.indexOf("<!-- agent-cockpit:begin -->");
-  const end = agents.indexOf("<!-- agent-cockpit:end -->");
   ws.write(
     "AGENTS.md",
-    `${agents.slice(0, start)}<!-- agent-cockpit:begin -->\nstale\n${agents.slice(end)}` +
-      "\n## Project notes\n\nKeep me.\n",
+    `${replaceManagedBlock(agents, "\nstale\n")}\n## Project notes\n\nKeep me.\n`,
   );
 
   const logs = join(ws.base, "logs");
@@ -206,7 +204,7 @@ test("setup provisioning", async (t) => {
     assert.ok(readLog(sudoLog).includes("poppler-utils"));
   });
   await t.test("setup patches the managed AGENTS block", () => {
-    assert.match(ws.read("AGENTS.md"), /Use `just` for everything/);
+    assertManagedBlock(ws.read("AGENTS.md"));
   });
   await t.test("setup preserves user AGENTS notes", () => {
     assert.match(ws.read("AGENTS.md"), /Keep me\./);

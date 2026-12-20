@@ -66,8 +66,10 @@ drifts.
   and the template forwards it. Pairings survive container rebuilds because
   the browser tokens live in the per-project `~/.local/share/browse` volume.
 - `opencode.jsonc` — generated MCP section; the rest is yours to edit.
-- `AGENTS.md` — a managed block that states the world model, the `just` contract
-  and the `.tmp/` rule. `just doctor` rewrites the block; text below it is yours.
+- `AGENTS.md` — the managed block holds the dev-container world model and this
+  repository's agent rules: use `just` for tasks, write temporary files under
+  `.tmp/`, install skills per repository, and pair Browse. `just setup` and
+  `just doctor` rewrite the block; text below it is yours.
 - `justfile`, `tests/`, `.env.example`, `.gitignore`.
 
 ## Using it

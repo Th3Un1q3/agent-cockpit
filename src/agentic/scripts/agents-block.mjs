@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // The AGENTS.md managed block.
 //
-// The block describes the container the agent is running in: the world model,
-// the `just` contract, the temporary directory, and how skills are offered. It
-// is static on purpose — it states the environment's promises, not a snapshot
-// of what happens to be installed. `just doctor` rewrites it in place; anything
+// The block is static on purpose: it carries the dev-container world model and
+// the rules an agent needs up front, not a snapshot of what happens to be
+// installed. `just setup` and `just doctor` rewrite it in place; anything
 // outside the markers belongs to the repository and is never touched.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,46 +13,25 @@ export const MANAGED_BEGIN = "<!-- agent-cockpit:begin -->";
 export const MANAGED_END = "<!-- agent-cockpit:end -->";
 
 const BODY = `
-## You are an agent in a dev container
+## Dev container
 
-This repository is developed inside a dev container. The container is the
-environment: there is no bootstrap step to perform before working, and a missing
-tool is a \`just doctor\` away.
+This repository runs inside the dev container defined by \`.devcontainer/devcontainer.json\`. The container is your environment: commands run in it, its toolchain and services are already provisioned, and the repository root is your workspace. \`just doctor\` checks and repairs local tools and configuration; if it reports a container-owned tool missing, ask the user to rebuild the dev container.
 
-## Use \`just\` for everything
+## Tasks
 
-Run tasks through \`just\`, and read \`just --list\` before inventing a command. If a
-repeatable action has no recipe, add one instead of running shell by hand.
-
-| recipe | purpose |
-| --- | --- |
-| \`just doctor\` | verify and repair this container |
-| \`just test\` | run the repository test suite |
-| \`just mcp-check\` | verify MCP definitions match the generated config |
-| \`just mcp-sync\` | regenerate the OpenCode MCP config |
-| \`just skills\` | list the skills this environment offers |
-| \`just worktree-prune\` | remove worktrees whose work has landed |
+Run project tasks with \`just\`. Check \`just --list\` for existing recipes, and add one for any repeatable action.
 
 ## Temporary files
 
-Write every temporary file — drafts, logs, downloads, handoffs, throwaway
-scripts — under \`.tmp/\`. It is gitignored, it sits next to the work it
-describes, and it survives the session. Do not use \`/tmp\` for work you may need
-to read again.
+Write temporary files under \`.tmp/\`.
 
 ## Skills
 
-Skills are installed per repository, never baked into the image. \`just skills\`
-lists what this environment offers; \`just skills add <name>\` installs one.
+Install skills into this repository with \`just skills add <name>\`; \`just skills\` lists them.
 
 ## Browser
 
-Browse is installed for OpenCode. Its relay listens on \`127.0.0.1:19988\`
-inside the container and is forwarded to \`localhost:19988\` on the host. Add the
-Chrome extension, then run \`browse pair\` in the container and enter the code in
-Extensions → browse → Options → advanced with relay address \`localhost:19988\`.
-Pairings persist across container rebuilds in the per-project
-\`~/.local/share/browse\` volume.
+The Browse MCP server drives the user's Chrome browser. To pair the Chrome extension, run \`browse pair\` and have the user enter the code under Extensions → browse → Options → advanced with relay \`localhost:19988\`.
 `;
 
 export function renderManagedBlock() {

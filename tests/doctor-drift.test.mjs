@@ -15,7 +15,8 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join, resolve, sep } from "node:path";
-import { createWorkspace, repoRoot } from "./harness.mjs";
+import { assertManagedBlock, createWorkspace, repoRoot } from "./harness.mjs";
+import { replaceManagedBlock } from "../scripts/agents-block.mjs";
 
 const UPSTREAM_REPO = "Th3Un1q3/agent-cockpit";
 const UPSTREAM_TAG = "v9.9.9";
@@ -290,11 +291,8 @@ test("doctor upstream drift", async (t) => {
   syncUpstream();
   const upstreamAgentsPath = join(upstreamPayload, "AGENTS.md");
   const upstreamAgents = readFileSync(upstreamAgentsPath, "utf8");
-  assert.ok(upstreamAgents.includes("Use `just` for everything"));
-  writeFileSync(
-    upstreamAgentsPath,
-    upstreamAgents.replace("Use `just` for everything", "Use just for nothing"),
-  );
+  assertManagedBlock(upstreamAgents);
+  writeFileSync(upstreamAgentsPath, replaceManagedBlock(upstreamAgents, "\nupstream change\n"));
   const upstreamJustfilePath = join(upstreamPayload, "justfile");
   const upstreamJustfile = readFileSync(upstreamJustfilePath, "utf8");
   const justfileLines = upstreamJustfile.split("\n");

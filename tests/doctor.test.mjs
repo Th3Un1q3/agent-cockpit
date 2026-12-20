@@ -4,7 +4,8 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { createWorkspace, repoRoot } from "./harness.mjs";
+import { assertManagedBlock, createWorkspace, repoRoot } from "./harness.mjs";
+import { replaceManagedBlock } from "../scripts/agents-block.mjs";
 import {
   checkAgentsBlock,
   checkDependencies,
@@ -113,14 +114,12 @@ test("doctor checks, installs and repairs", () => {
   assert.doesNotMatch(quiet.output, /^  ok/m);
 
   const stale = ws.read("AGENTS.md");
-  const start = stale.indexOf("<!-- agent-cockpit:begin -->");
-  const end = stale.indexOf("<!-- agent-cockpit:end -->");
   ws.write(
     "AGENTS.md",
-    `${stale.slice(0, start)}<!-- agent-cockpit:begin -->\nstale\n${stale.slice(end)}\n## Project notes\n\nKeep me.\n`,
+    `${replaceManagedBlock(stale, "\nstale\n")}\n## Project notes\n\nKeep me.\n`,
   );
   runDoctor();
-  assert.match(ws.read("AGENTS.md"), /Use `just` for everything/);
+  assertManagedBlock(ws.read("AGENTS.md"));
   assert.match(ws.read("AGENTS.md"), /Keep me\./);
   const idempotent = runDoctor(["--check", "--quiet"]);
   assert.doesNotMatch(idempotent.output, /agent\.agents/);
@@ -184,7 +183,7 @@ test("provision module direct interface", () => {
 
   const agentsCheck = checkAgentsBlock(ws.root, { repair: false });
   assert.equal(agentsCheck.status, "ok");
-  const staleAgents = ws.read("AGENTS.md").replace("Use `just` for everything", "Use just for nothing");
+  const staleAgents = replaceManagedBlock(ws.read("AGENTS.md"), "\nstale\n");
   ws.write("AGENTS.md", staleAgents);
   assert.equal(checkAgentsBlock(ws.root, { repair: false }).status, "action");
   assert.equal(checkAgentsBlock(ws.root, { repair: true }).status, "fixed");
