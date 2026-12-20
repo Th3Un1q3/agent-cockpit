@@ -1,6 +1,6 @@
 ---
 name: manage-skills
-description: Manage third-party skills through their full lifecycle with the `skills` CLI (`npx skills`) — initialize project policy, find skills by searching the CLI catalogue or listing a known repository, audit a source before installing, install or update skills under that policy, capture local fixes as replayable patches, resync after updates, remove skills, and verify authored versus installed separation. Use when the user asks to find or search for a skill, install skills from a third-party Git repository, by name, or from search results, add a downloaded skill to OpenCode, vendor upstream skills into a project, patch an installed skill so a fix survives updates, or update, restore, remove, or audit installed skills.
+description: Manage third-party skills through their full lifecycle with the `skills` CLI (`npx skills`) — initialize project policy, find skills by searching the CLI catalogue or listing a known repository, audit a source before installing, install or update skills under that policy, capture local fixes as replayable patches, baseline pre-existing edits on already-installed skills, resync after updates, remove skills, and verify authored versus installed separation. Use when the user asks to find or search for a skill, install skills from a third-party Git repository, by name, or from search results, add a downloaded skill to OpenCode, vendor upstream skills into a project, patch an installed skill so a fix survives updates, baseline already-installed skills that were edited before manage-skills was installed, or update, restore, remove, or audit installed skills.
 ---
 
 # Manage third-party skills
@@ -21,6 +21,7 @@ node <skill-dir>/scripts/sync.mjs [<skill>...]
 node <skill-dir>/scripts/patch.mjs create <skill> --reason "..."
 node <skill-dir>/scripts/patch.mjs list [<skill>]
 node <skill-dir>/scripts/patch.mjs remove <skill> <file-or-index>
+node <skill-dir>/scripts/baseline.mjs [<skill>...] [--reason "..."]
 node <skill-dir>/scripts/remove.mjs <skill>
 node <skill-dir>/scripts/list.mjs [--markdown] [--json]
 node <skill-dir>/scripts/verify.mjs [--online] [--json]
@@ -214,6 +215,31 @@ still apply (later patches may depend on earlier context).
 Completion: the new `.patch` file and registry entry exist, `sync` passes,
 and the reason says why the change exists.
 
+### Baseline pre-existing patches
+
+When the skill is adopted in a repository whose installed skills were already
+edited, capture every pre-existing edit as a registered patch once:
+
+```sh
+node <skill-dir>/scripts/baseline.mjs [<skill>...] [--reason "..."]
+```
+
+Defaults to every lock-tracked installed skill; named IDs restrict the run and
+unknown or authored IDs reject. Each skill is diffed against pristine content
+at its locked commit plus already-registered patches, so only residual changes
+are captured. At most one new numbered patch per skill is appended to the
+registry with the given reason (default `pre-existing local changes
+(baseline)`); unchanged skills are skipped and re-running is a no-op. Target
+installed trees and the patch store may be dirty; the lock and out-of-scope
+managed paths must be clean. All targets are validated and diffed before any
+write: missing pins or folders, binary edits, and malformed, missing, orphan,
+or inapplicable patch-store content abort with no writes, and partial write
+failures roll back. Authored skills, the lock, installed trees, and the
+catalogue are never modified.
+
+Completion: `baseline: …` summary with `created …patch` and `unchanged …` lines,
+exit 0, and `verify` passes afterwards.
+
 ### Sync and update
 
 `sync.mjs` reconstructs each skill as pristine-plus-patches: every patch
@@ -296,3 +322,7 @@ Completion: `verify: ok` with no errors.
 - `sync` and `update` replay patches in registry order and refuse on the
   first mismatch. Rework the named patch (edit it or recapture after
   resetting the skill), then rerun — do not hand-merge patched trees.
+- When adopting `manage-skills` in a repository with already-edited installed
+  skills, run `baseline` before `sync` or `update`: `sync` fails closed on
+  drift and `update` could conflict with unregistered local edits. Re-running
+  `baseline` afterwards is a no-op.

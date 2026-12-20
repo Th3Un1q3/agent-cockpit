@@ -14,7 +14,7 @@ Written here, owned here.
 
 | Skill | What it does | Use when |
 | --- | --- | --- |
-| `manage-skills` | Policy-gated lifecycle for third-party skills: find by CLI search or source listing, audit, install, update, patch, remove and verify, with ownership derived from the lock file and the tree. Run its `init` once per repo to scaffold the policy file. | A third-party skill must be found, installed, audited, patched, updated or removed. |
+| `manage-skills` | Policy-gated lifecycle for third-party skills: find by CLI search or source listing, audit, install, update, patch or baseline pre-existing patches, remove and verify, with ownership derived from the lock file and the tree. Run its `init` once per repo to scaffold the policy file. | A third-party skill must be found, installed, audited, patched, baselined, updated or removed. |
 
 ## Installed in this repo only — not offered to consumers
 

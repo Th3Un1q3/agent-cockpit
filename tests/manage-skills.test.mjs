@@ -275,6 +275,21 @@ async function manage(root, script, ...args) {
   });
 }
 
+// Install without manage-skills, simulating skills that predate the wrapper.
+function cliInstall(root, source, ...skills) {
+  const result = ws.run("npx", [
+    "-y", "skills@1.10.1", "add", source,
+    ...skills.flatMap((skill) => ["-s", skill]),
+    "-a", "opencode", "--copy", "-y", "--json",
+  ], {
+    cwd: root,
+    env: { PATH: ws.bin, FAKE_UPSTREAM: upstream },
+    timeout: 30_000,
+  });
+  assert.equal(result.status, 0, result.output);
+  return result;
+}
+
 function makeUpstream(owner, repo, ref, ...skills) {
   const key = `${owner}--${repo}`;
   const base = join(upstream, key);
@@ -1173,4 +1188,264 @@ test("verify --online passes clean skills", async () => {
   auditFixture = structuredClone(auditBackup);
   const result = await manage(verifyRoot, "verify.mjs", "--online");
   assert.equal(result.status, 0);
+});
+
+// === baseline ================================================================
+makeUpstream("baseline", "skills", "v1", "alpha-skill", "beta-skill");
+let baselineRoot;
+let baselineOut;
+
+test("baseline captures pre-existing edit as a numbered patch", async () => {
+  baselineRoot = makeRepo("baseline-repo");
+  cliInstall(baselineRoot, "baseline/skills@v1", "alpha-skill", "beta-skill");
+  commitAll(baselineRoot);
+  editText(join(baselineRoot, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two local");
+  baselineOut = await manage(baselineRoot, "baseline.mjs");
+  assert.equal(baselineOut.status, 0, baselineOut.output);
+  const file = join(baselineRoot, ".skills/patches/alpha-skill/01-pre-existing-local-changes-baseline.patch");
+  assert.ok(isFile(file));
+  const patch = readFileSync(file, "utf8");
+  assertContains(patch, "a/.agents/skills/alpha-skill/SKILL.md");
+  assertContains(patch, "+line two local");
+  const registry = readFileSync(join(baselineRoot, ".skills/patches/registry.json"), "utf8");
+  assertContains(registry, "01-pre-existing-local-changes-baseline.patch");
+  assertContains(registry, "pre-existing local changes (baseline)");
+  assertContains(baselineOut.output, "created alpha-skill/01-pre-existing-local-changes-baseline.patch for alpha-skill");
+  assertContains(baselineOut.output, "unchanged beta-skill");
+  assert.ok(!existsSync(join(baselineRoot, ".skills/patches/beta-skill")));
+});
+
+test("baseline limits scope and accepts a reason override", async () => {
+  const root = makeRepo("baseline-reason-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill", "beta-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two alpha");
+  editText(join(root, ".agents/skills/beta-skill/SKILL.md"), "line two", "line two beta");
+  commitAll(root);
+  const result = await manage(root, "baseline.mjs", "alpha-skill", "--reason", "Vendor carry-over");
+  assert.equal(result.status, 0, result.output);
+  assert.ok(isFile(join(root, ".skills/patches/alpha-skill/01-vendor-carry-over.patch")));
+  assertContains(readFileSync(join(root, ".skills/patches/registry.json"), "utf8"), "Vendor carry-over");
+  assert.ok(!existsSync(join(root, ".skills/patches/beta-skill")));
+  assert.ok(!result.output.includes("beta-skill"));
+});
+
+test("baseline appends incrementally and re-runs as a no-op", async () => {
+  const root = makeRepo("baseline-append-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two existing");
+  const created = await manage(root, "patch.mjs", "create", "alpha-skill", "--reason", "Existing local fix");
+  assert.equal(created.status, 0, created.output);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line four", "line four added");
+  const first = await manage(root, "baseline.mjs");
+  assert.equal(first.status, 0, first.output);
+  const patchFile = join(root, ".skills/patches/alpha-skill/02-pre-existing-local-changes-baseline.patch");
+  assert.ok(isFile(patchFile));
+  const patch = readFileSync(patchFile, "utf8");
+  assertContains(patch, "+line four added");
+  assert.ok(!/^[-+]line two/m.test(patch), "incremental patch must not recapture the existing patch");
+  assert.ok(isFile(join(root, ".skills/patches/alpha-skill/01-existing-local-fix.patch")));
+  const registryBefore = readFileSync(join(root, ".skills/patches/registry.json"), "utf8");
+  const registry = JSON.parse(registryBefore);
+  assert.deepEqual(registry.patches["alpha-skill"].map((entry) => entry.file), [
+    "alpha-skill/01-existing-local-fix.patch",
+    "alpha-skill/02-pre-existing-local-changes-baseline.patch",
+  ]);
+  assert.deepEqual(registry.patches["alpha-skill"].map((entry) => entry.reason), [
+    "Existing local fix",
+    "pre-existing local changes (baseline)",
+  ]);
+  const second = await manage(root, "baseline.mjs");
+  assert.equal(second.status, 0, second.output);
+  assertContains(second.output, "unchanged alpha-skill");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill/03-pre-existing-local-changes-baseline.patch")));
+  assert.equal(readFileSync(join(root, ".skills/patches/registry.json"), "utf8"), registryBefore);
+});
+
+test("baseline does not write anything when no skill changed", async () => {
+  const root = makeRepo("baseline-noop-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill");
+  commitAll(root);
+  const result = await manage(root, "baseline.mjs");
+  assert.equal(result.status, 0, result.output);
+  assertContains(result.output, "unchanged alpha-skill");
+  assert.ok(!existsSync(join(root, ".skills")));
+});
+
+test("baseline rejects dirty managed paths outside its targets", async () => {
+  const root = makeRepo("baseline-dirty-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill", "beta-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two alpha");
+  editText(join(root, ".agents/skills/beta-skill/SKILL.md"), "line two", "line two beta");
+  editLock(root, (lock) => { lock.skills["beta-skill"].ref = "v1"; });
+  const lockDirty = await manage(root, "baseline.mjs", "alpha-skill");
+  assert.equal(lockDirty.status, 1);
+  assertContains(lockDirty.output, "skills-lock.json");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill")));
+  git(root, ["checkout", "--", "skills-lock.json"]);
+  const outOfScope = await manage(root, "baseline.mjs", "alpha-skill");
+  assert.equal(outOfScope.status, 1);
+  assertContains(outOfScope.output, "beta-skill");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill")));
+});
+
+test("baseline rejects a lock entry without a commit", async () => {
+  const root = makeRepo("baseline-no-commit-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill");
+  commitAll(root);
+  editLock(root, (lock) => { delete lock.skills["alpha-skill"].commit; });
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two local");
+  const result = await manage(root, "baseline.mjs");
+  assert.equal(result.status, 1);
+  assertContains(result.output, "commit");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill")));
+});
+
+test("baseline rejects a missing installed folder", async () => {
+  const root = makeRepo("baseline-missing-folder-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill");
+  commitAll(root);
+  rmSync(join(root, ".agents/skills/alpha-skill"), { recursive: true, force: true });
+  const result = await manage(root, "baseline.mjs");
+  assert.equal(result.status, 1);
+  assertContains(result.output, "missing");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill")));
+});
+
+test("baseline rejects orphan and missing registered patch files", async () => {
+  const orphanRoot = makeRepo("baseline-orphan-file-repo");
+  cliInstall(orphanRoot, "baseline/skills@v1", "alpha-skill");
+  commitAll(orphanRoot);
+  editText(join(orphanRoot, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two local");
+  writeText(join(orphanRoot, ".skills/patches/alpha-skill/99-orphan.patch"), "dummy\n");
+  const orphanOut = await manage(orphanRoot, "baseline.mjs");
+  assert.equal(orphanOut.status, 1);
+  assertContains(orphanOut.output, "99-orphan.patch");
+  assert.ok(!existsSync(join(orphanRoot, ".skills/patches/alpha-skill/01-pre-existing-local-changes-baseline.patch")));
+  assert.ok(!isFile(join(orphanRoot, ".skills/patches/registry.json")));
+
+  const missingRoot = makeRepo("baseline-missing-file-repo");
+  cliInstall(missingRoot, "baseline/skills@v1", "alpha-skill");
+  commitAll(missingRoot);
+  editText(join(missingRoot, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two existing");
+  await manage(missingRoot, "patch.mjs", "create", "alpha-skill", "--reason", "Existing local fix");
+  commitAll(missingRoot);
+  rmSync(join(missingRoot, ".skills/patches/alpha-skill/01-existing-local-fix.patch"), { force: true });
+  commitAll(missingRoot);
+  editText(join(missingRoot, ".agents/skills/alpha-skill/SKILL.md"), "line four", "line four added");
+  const missingOut = await manage(missingRoot, "baseline.mjs");
+  assert.equal(missingOut.status, 1);
+  assertContains(missingOut.output, "missing");
+  assertContains(missingOut.output, "01-existing-local-fix.patch");
+  assert.ok(!existsSync(join(missingRoot, ".skills/patches/alpha-skill/02-pre-existing-local-changes-baseline.patch")));
+});
+
+test("baseline rejects patch registry entries for non-installed skills", async () => {
+  const root = makeRepo("baseline-orphan-registry-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two local");
+  writeText(join(root, ".skills/patches/ghost-skill/01-ghost.patch"), "dummy\n");
+  writeFileSync(join(root, ".skills/patches/registry.json"), `${JSON.stringify({
+    version: 1,
+    patches: { "ghost-skill": [{ file: "ghost-skill/01-ghost.patch", reason: "ghost" }] },
+  }, null, 2)}\n`);
+  const result = await manage(root, "baseline.mjs");
+  assert.equal(result.status, 1);
+  assertContains(result.output, "ghost-skill");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill")));
+});
+
+test("baseline rolls back partial writes on failure", async () => {
+  const root = makeRepo("baseline-rollback-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill", "beta-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two existing");
+  await manage(root, "patch.mjs", "create", "alpha-skill", "--reason", "Existing local fix");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line four", "line four added");
+  editText(join(root, ".agents/skills/beta-skill/SKILL.md"), "line two", "line two beta");
+  writeText(join(root, ".skills/patches/beta-skill"), "block directory creation\n");
+  const registryBefore = readFileSync(join(root, ".skills/patches/registry.json"), "utf8");
+  const result = await manage(root, "baseline.mjs");
+  assert.equal(result.status, 1);
+  assertContains(result.output, "beta-skill");
+  assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill/02-pre-existing-local-changes-baseline.patch")));
+  assert.ok(isFile(join(root, ".skills/patches/alpha-skill/01-existing-local-fix.patch")));
+  assert.equal(readFileSync(join(root, ".skills/patches/registry.json"), "utf8"), registryBefore);
+});
+
+test("baseline rejects unknown or authored skill IDs", async () => {
+  const root = makeRepo("baseline-selection-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill");
+  writeText(join(root, "skills/mine/SKILL.md"), "---\nname: mine\ndescription: authored\n---\n");
+  commitAll(root);
+  const unknown = await manage(root, "baseline.mjs", "nosuch-skill");
+  assert.equal(unknown.status, 1);
+  assertContains(unknown.output, "unknown");
+  assert.ok(!existsSync(join(root, ".skills/patches")));
+  const authored = await manage(root, "baseline.mjs", "mine");
+  assert.equal(authored.status, 1);
+  assertContains(authored.output, "authored");
+  assert.ok(!existsSync(join(root, ".skills/patches")));
+});
+
+test("baseline rejects binary changes without writing patches", async () => {
+  const root = makeRepo("baseline-binary-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill");
+  commitAll(root);
+  writeFileSync(join(root, ".agents/skills/alpha-skill/blob.bin"), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from("binary")]));
+  const result = await manage(root, "baseline.mjs");
+  assert.equal(result.status, 1);
+  assertContains(result.output, "binary");
+  assert.ok(!existsSync(join(root, ".skills/patches")));
+});
+
+test("baseline rejects malformed registries and inapplicable registered patches", async () => {
+  const malformedRoot = makeRepo("baseline-malformed-registry-repo");
+  cliInstall(malformedRoot, "baseline/skills@v1", "alpha-skill");
+  commitAll(malformedRoot);
+  writeText(join(malformedRoot, ".skills/patches/registry.json"), "{ not json\n");
+  const malformed = await manage(malformedRoot, "baseline.mjs");
+  assert.notEqual(malformed.status, 0);
+  assertContains(malformed.output, "registry.json");
+
+  const inapplicableRoot = makeRepo("baseline-inapplicable-patch-repo");
+  cliInstall(inapplicableRoot, "baseline/skills@v1", "alpha-skill");
+  commitAll(inapplicableRoot);
+  editText(join(inapplicableRoot, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two existing");
+  await manage(inapplicableRoot, "patch.mjs", "create", "alpha-skill", "--reason", "Existing local fix");
+  writeFileSync(
+    join(inapplicableRoot, ".skills/patches/alpha-skill/01-existing-local-fix.patch"),
+    "--- a/.agents/skills/alpha-skill/SKILL.md\n+++ b/.agents/skills/alpha-skill/SKILL.md\n@@ -1,2 +1,2 @@\n-missing line\n+replacement\n",
+  );
+  editText(join(inapplicableRoot, ".agents/skills/alpha-skill/SKILL.md"), "line four", "line four added");
+  const inapplicable = await manage(inapplicableRoot, "baseline.mjs");
+  assert.equal(inapplicable.status, 1);
+  assertContains(inapplicable.output, "01-existing-local-fix.patch");
+  assert.ok(!existsSync(join(inapplicableRoot, ".skills/patches/alpha-skill/02-pre-existing-local-changes-baseline.patch")));
+});
+
+test("baseline orders skills deterministically, leaves state intact, and passes verify", async () => {
+  const root = makeRepo("baseline-multi-repo");
+  cliInstall(root, "baseline/skills@v1", "alpha-skill", "beta-skill");
+  commitAll(root);
+  editText(join(root, ".agents/skills/alpha-skill/SKILL.md"), "line two", "line two alpha");
+  editText(join(root, ".agents/skills/beta-skill/SKILL.md"), "line two", "line two beta");
+  const lockBefore = readFileSync(join(root, "skills-lock.json"), "utf8");
+  const alphaBefore = readFileSync(join(root, ".agents/skills/alpha-skill/SKILL.md"), "utf8");
+  const betaBefore = readFileSync(join(root, ".agents/skills/beta-skill/SKILL.md"), "utf8");
+  const result = await manage(root, "baseline.mjs");
+  assert.equal(result.status, 0, result.output);
+  assert.ok(result.output.indexOf("created alpha-skill/") < result.output.indexOf("created beta-skill/"));
+  assert.ok(isFile(join(root, ".skills/patches/alpha-skill/01-pre-existing-local-changes-baseline.patch")));
+  assert.ok(isFile(join(root, ".skills/patches/beta-skill/01-pre-existing-local-changes-baseline.patch")));
+  assert.equal(readFileSync(join(root, "skills-lock.json"), "utf8"), lockBefore);
+  assert.equal(readFileSync(join(root, ".agents/skills/alpha-skill/SKILL.md"), "utf8"), alphaBefore);
+  assert.equal(readFileSync(join(root, ".agents/skills/beta-skill/SKILL.md"), "utf8"), betaBefore);
+  const verify = await manage(root, "verify.mjs");
+  assert.equal(verify.status, 0, verify.output);
 });
