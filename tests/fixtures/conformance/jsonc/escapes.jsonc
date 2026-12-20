@@ -1,0 +1,10 @@
+{
+  /* block comment
+     spanning lines */
+  "hasComment": "/* looks like block */",
+  "escapedBackslash": "C:\\temp\\file",
+  "escapedQuoteThenComment": "a \" // still in string",
+  "backslashBeforeQuote": "ends with escaped quote: \\\"",
+  "unicode": "\u263a",
+  "list": [ "one", /* mid */ "two", ],
+}

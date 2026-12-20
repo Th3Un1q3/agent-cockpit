@@ -16,6 +16,6 @@ config-check:
     @node "{{justfile_directory()}}/tests/jsonc-cat.mjs" "{{justfile_directory()}}/.devcontainer/devcontainer.json" > "{{justfile_directory()}}/.tmp/devcontainer.json"
     @npx --yes -p ajv-cli@5.0.0 -p ajv-formats@3.0.1 ajv validate --spec=draft2019 --strict=false --errors=text -c ajv-formats -s "{{justfile_directory()}}/tools/schemas/devContainer.base.schema.json" -d "{{justfile_directory()}}/.tmp/devcontainer.json"
 
-# Run the test suite with the coverage gate (maintainer-only; Node 26 baseline 2026-12-20: 256 tests, lines 93.42%, branches 80.07%, functions 96.10%).
+# Run the test suite with the coverage gate (maintainer-only; Node 26 baseline 2026-12-20: 278 tests, lines 93.43%, branches 80.34%, functions 96.10%).
 test-coverage:
-    @cd "{{justfile_directory()}}" && node --test --test-reporter=spec --test-forbid-only --experimental-test-coverage --test-coverage-include='scripts/**' --test-coverage-include='tools/**' --test-coverage-include-all --test-coverage-lines=93.42 --test-coverage-branches=80.07 --test-coverage-functions=96.10 tests/*.test.mjs
+    @cd "{{justfile_directory()}}" && node --test --test-reporter=spec --test-forbid-only --experimental-test-coverage --test-coverage-include='scripts/**' --test-coverage-include='tools/**' --test-coverage-include-all --test-coverage-lines=93.43 --test-coverage-branches=80.34 --test-coverage-functions=96.10 tests/*.test.mjs

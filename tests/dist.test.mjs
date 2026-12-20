@@ -123,6 +123,10 @@ test("dist inventory and drift checks", async (t) => {
       assert.ok(!existsSync(join(payload, "tools")));
       assert.ok(!existsSync(join(payload, ".github")));
     });
+    await check("payload excludes skills-library conformance tests", () => {
+      assert.ok(!existsSync(join(payload, "tests/conformance.test.mjs")));
+      assert.ok(!existsSync(join(payload, "tests/fixtures")));
+    });
     await check("payload excludes installed third-party skills", () => {
       assert.ok(!existsSync(join(payload, ".agents")));
     });

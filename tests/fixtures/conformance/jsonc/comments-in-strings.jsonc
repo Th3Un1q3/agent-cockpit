@@ -1,0 +1,7 @@
+{
+  // URLs contain slashes that are not comments
+  "url": "https://example.test/a//b",
+  "block": "/* not a comment */",
+  "escapedQuote": "quote \" // still a string",
+  "trailing": "ends with // characters//"
+}

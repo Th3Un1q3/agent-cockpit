@@ -1,0 +1,23 @@
+[90m│[0m
+◇  Source: acme/skills@v2
+│
+◇  Found 3 skills
+│
+◇  Available Skills
+│
+│    alpha-skill
+│
+│      First line with [31mcolor[0m
+│      continued on next line.
+│
+│    beta_skill
+│
+│      Single line description.
+│
+│    gamma
+│    Tip: use --yes
+│    General
+│    Mattpocock Skills
+│    Skills
+│    Use --skill <name>
+│    Source: elsewhere

@@ -1,0 +1,10 @@
+{
+  "object": {
+    "a": true,
+    "b": null
+  },
+  "array": [
+    1,
+    2
+  ]
+}

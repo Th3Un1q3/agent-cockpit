@@ -1,0 +1,11 @@
+{
+  "hasComment": "/* looks like block */",
+  "escapedBackslash": "C:\\temp\\file",
+  "escapedQuoteThenComment": "a \" // still in string",
+  "backslashBeforeQuote": "ends with escaped quote: \\\"",
+  "unicode": "☺",
+  "list": [
+    "one",
+    "two"
+  ]
+}

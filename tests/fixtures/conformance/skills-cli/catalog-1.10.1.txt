@@ -1,0 +1,17 @@
+│
+◇  Source: Th3Un1q3/agent-cockpit
+│
+◇  Found 2 skills
+│
+◇  Available Skills
+│
+│    manage-skills
+│
+│      Manage third-party skills through their full lifecycle with
+│      the skills CLI — initialize project policy, and more.
+│
+│    other-skill
+│
+│      A second sample skill.
+│
+│    Tip: use the --yes (-y) and --global (-g) flags to install without prompts.

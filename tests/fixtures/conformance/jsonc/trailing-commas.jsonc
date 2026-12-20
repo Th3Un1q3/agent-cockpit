@@ -1,0 +1,11 @@
+{
+  "object": {
+    "a": true, /* trailing block comment */
+    "b": null,
+  },
+  "array": [
+    1,
+    2, // trailing line comment
+  ],
+  // comment at end without another line
+}

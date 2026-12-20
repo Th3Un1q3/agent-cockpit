@@ -1,0 +1,14 @@
+[
+  {
+    "name": "alpha-skill",
+    "description": "First line with color continued on next line."
+  },
+  {
+    "name": "beta_skill",
+    "description": "Single line description."
+  },
+  {
+    "name": "gamma",
+    "description": ""
+  }
+]

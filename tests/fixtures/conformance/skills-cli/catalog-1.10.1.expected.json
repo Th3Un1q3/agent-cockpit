@@ -1,0 +1,10 @@
+[
+  {
+    "name": "manage-skills",
+    "description": "Manage third-party skills through their full lifecycle with the skills CLI — initialize project policy, and more."
+  },
+  {
+    "name": "other-skill",
+    "description": "A second sample skill."
+  }
+]

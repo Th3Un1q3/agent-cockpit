@@ -41,7 +41,7 @@ const NOTICE_TIMEOUT_MS = 30_000;
 // descriptions at six and wrap onto further lines at the same indent. The footer
 // ("Tip: ...", "Use --skill ...") also sits at four, so it is filtered by its
 // leading word. Anything else unrecognised is ignored rather than guessed at.
-const FOOTER = /^(Tip:|Use --?skill|Use the --|Found \d|Source:|Local path|Available Skills|Agent detected)/;
+const FOOTER = /^(Tip:|Use --?skill|Use the --|Found \d|Source:|Local path|Available Skills|Agent detected|General|Mattpocock Skills|Skills$)/;
 
 const [root, action = "list", name] = process.argv.slice(2);
 if (!root) fail("usage: skills.mjs <repo-root> [list|add <name>|notice]");
