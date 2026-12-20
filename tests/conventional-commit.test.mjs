@@ -21,7 +21,7 @@ function makeGitRepo(name, { justfile = false } = {}) {
   return root;
 }
 
-function init(root, ...args) {
+function runInit(root, ...args) {
   return ws.runScript(initScript, ["--root", root, ...args], { cwd: ws.root });
 }
 
@@ -38,12 +38,12 @@ test("conventional-commit skill mirrors the root template assets", () => {
 
 test("conventional-commit init configures a standalone repo without a justfile", () => {
   const root = makeGitRepo("cc-skill-direct");
-  const checkBefore = init(root, "--check");
+  const checkBefore = runInit(root, "--check");
   assert.equal(checkBefore.status, 1);
   assert.match(checkBefore.output, /missing/);
   assert.equal(existsSync(join(root, "commit-policy.jsonc")), false);
 
-  const result = init(root);
+  const result = runInit(root);
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /conventional-commit init: ok/);
   assert.equal(existsSync(join(root, "commit-policy.jsonc")), true);
@@ -56,7 +56,7 @@ test("conventional-commit init configures a standalone repo without a justfile",
     read("skills/conventional-commit/hooks/commit-msg-direct"),
   );
 
-  const checkAfter = init(root, "--check");
+  const checkAfter = runInit(root, "--check");
   assert.equal(checkAfter.status, 0, checkAfter.output);
   assert.match(checkAfter.output, /conventional-commit check: ok/);
 
@@ -74,7 +74,7 @@ test("conventional-commit init configures a standalone repo without a justfile",
 
 test("conventional-commit init adds the just recipe and delegates the hook to it", () => {
   const root = makeGitRepo("cc-skill-just", { justfile: true });
-  const result = init(root);
+  const result = runInit(root);
   assert.equal(result.status, 0, result.output);
   const justfile = readFileSync(join(root, "justfile"), "utf8");
   assert.match(justfile, /^commit-check \*args:/m);
@@ -86,7 +86,7 @@ test("conventional-commit init adds the just recipe and delegates the hook to it
   writeFileSync(good, "fix: repair thing\n");
   const hook = ws.run(".githooks/commit-msg", [good], { cwd: root });
   assert.equal(hook.status, 0, hook.output);
-  const rerun = init(root);
+  const rerun = runInit(root);
   assert.equal(rerun.status, 0, rerun.output);
 });
 
@@ -99,7 +99,7 @@ test("conventional-commit init never overwrites existing files or conflicting ho
   mkdirSync(join(root, ".githooks"), { recursive: true });
   writeFileSync(join(root, ".githooks/commit-msg"), "#!/bin/sh\necho custom\n");
   ws.run("git", ["config", "--local", "core.hooksPath", ".other"], { cwd: root });
-  const result = init(root);
+  const result = runInit(root);
   assert.equal(result.status, 1);
   assert.match(result.output, /existing hook differs/);
   assert.match(result.output, /core\.hooksPath is "\.other"/);
@@ -109,7 +109,7 @@ test("conventional-commit init never overwrites existing files or conflicting ho
 
   const badPolicyRoot = makeGitRepo("cc-skill-bad-policy");
   writeFileSync(join(badPolicyRoot, "commit-policy.jsonc"), '{ "types": [] }\n');
-  const badPolicy = init(badPolicyRoot);
+  const badPolicy = runInit(badPolicyRoot);
   assert.equal(badPolicy.status, 1);
   assert.match(badPolicy.output, /"types" must be a non-empty array/);
 
@@ -117,7 +117,7 @@ test("conventional-commit init never overwrites existing files or conflicting ho
   const hooksDir = join(legacyRoot, ".git", "hooks");
   mkdirSync(hooksDir, { recursive: true });
   writeFileSync(join(hooksDir, "commit-msg"), "#!/bin/sh\n");
-  const legacy = init(legacyRoot);
+  const legacy = runInit(legacyRoot);
   assert.equal(legacy.status, 1);
   assert.match(legacy.output, /\.git\/hooks\/commit-msg already exists/);
   assert.equal(gitConfig(legacyRoot, "core.hooksPath"), "");
@@ -127,18 +127,18 @@ test("conventional-commit init validates existing checker and hook modes", () =>
   const root = makeGitRepo("cc-skill-validate");
   mkdirSync(join(root, "scripts"), { recursive: true });
   writeFileSync(join(root, "scripts/commit-check.mjs"), "export const broken = (\n");
-  const result = init(root);
+  const result = runInit(root);
   assert.equal(result.status, 1);
   assert.match(result.output, /syntax error/);
 
   const noExecRoot = makeGitRepo("cc-skill-noexec");
-  const first = init(noExecRoot);
+  const first = runInit(noExecRoot);
   assert.equal(first.status, 0, first.output);
   ws.run("chmod", ["-x", ".githooks/commit-msg"], { cwd: noExecRoot });
-  const check = init(noExecRoot, "--check");
+  const check = runInit(noExecRoot, "--check");
   assert.equal(check.status, 1);
   assert.match(check.output, /not executable/);
-  const fix = init(noExecRoot);
+  const fix = runInit(noExecRoot);
   assert.equal(fix.status, 0, fix.output);
   assert.ok((statSync(join(noExecRoot, ".githooks/commit-msg")).mode & 0o111) !== 0);
 

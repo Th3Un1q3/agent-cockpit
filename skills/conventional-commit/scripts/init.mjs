@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { loadPolicy } from "./commit-check.mjs";
 
 const skillDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// These assets mirror the root template files; tests/conventional-commit.test.mjs enforces parity.
 const ASSETS = {
   policy: join(skillDir, "policy.default.jsonc"),
   checker: join(skillDir, "scripts", "commit-check.mjs"),

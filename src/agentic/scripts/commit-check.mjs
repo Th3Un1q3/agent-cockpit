@@ -136,6 +136,10 @@ export function loadPolicy(root) {
   return validatePolicy(data, POLICY_FILE);
 }
 
+function subjectOf(message) {
+  return String(message).replace(/\r\n/g, "\n").split("\n")[0] ?? "";
+}
+
 function isExempt(subject) {
   return EXEMPT_HEADERS.some((pattern) => pattern.test(subject));
 }
@@ -143,7 +147,7 @@ function isExempt(subject) {
 function validateMessage(message, policy) {
   const normalized = String(message).replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
-  const subject = lines[0] ?? "";
+  const subject = subjectOf(normalized);
   if (isExempt(subject)) return [];
   const match = HEADER.exec(subject);
   if (!match) {
@@ -267,7 +271,7 @@ function main() {
     }
     const violations = validateMessage(message, policy);
     if (violations.length > 0) {
-      const subject = String(message).replace(/\r\n/g, "\n").split("\n")[0] ?? "";
+      const subject = subjectOf(message);
       failValidation(root, policy, [{ label: `${messageFile}: ${JSON.stringify(subject)}`, violations }]);
       process.exitCode = 1;
       return;
@@ -284,7 +288,7 @@ function main() {
   for (const commit of commits) {
     const violations = validateMessage(commit.message, policy);
     if (violations.length === 0) continue;
-    const subject = commit.message.replace(/\r\n/g, "\n").split("\n")[0] ?? "";
+    const subject = subjectOf(commit.message);
     failures.push({ label: `${commit.hash.slice(0, 7)} ${JSON.stringify(subject)}`, violations });
   }
   if (failures.length > 0) {
