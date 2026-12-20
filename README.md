@@ -45,12 +45,13 @@ drifts.
   OpenCode state and Browse pairing data (named after the workspace folder
   basename, so two projects with the same basename share them — and folder
   names that are not valid volume names, e.g. containing spaces or `@`, fail),
-  the browse relay port `19988` forwarded to the host, a post-create hook and
-  a post-start doctor.
-- `scripts/` — `doctor` (verify, repair and install the user-local OpenCode and
-  Browse tools; `just doctor --online` also reports upstream template drift),
-  `mcp-sync` and `mcp-check` (one source of truth for MCP servers), `skills`
-  (offer the library), `worktree-prune`.
+  the browse relay port `19988` forwarded to the host, `just setup` as the
+  post-create command and a post-start doctor.
+- `scripts/` — `provision` (the explicit software list and shared setup/repair
+  helpers behind `just setup`), `doctor` (verify, repair and install missing
+  user-local tools; `just doctor --online` also reports upstream template
+  drift), `mcp-sync` and `mcp-check` (one source of truth for MCP servers),
+  `skills` (offer the library), `worktree-prune`.
 - `mcp/servers.json` — Context7 and DeepWiki (remote) and Browse (local
   stdio). Linear is deliberately absent.
 - **Browse** — `doctor` installs the [Browse](https://opencode.ai/product/browse)

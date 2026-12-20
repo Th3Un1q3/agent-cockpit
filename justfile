@@ -1,6 +1,10 @@
 set dotenv-load
 set positional-arguments
 
+# Prepare .env, software and agentic setup for this repository.
+setup *args:
+    @node "{{justfile_directory()}}/scripts/provision.mjs" "{{justfile_directory()}}" "$@"
+
 # Verify this container and repair every safe local defect.
 doctor *args:
     @node "{{justfile_directory()}}/scripts/doctor.mjs" "{{justfile_directory()}}" "$@"

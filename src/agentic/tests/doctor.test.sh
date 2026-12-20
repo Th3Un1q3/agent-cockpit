@@ -20,9 +20,7 @@ cp "$repo_root/.devcontainer/gitconfig" "$workspace/.devcontainer/gitconfig"
 cp "$repo_root/AGENTS.md" "$workspace/AGENTS.md"
 cp "$repo_root/mcp/servers.json" "$workspace/mcp/servers.json"
 cp "$repo_root/.env.example" "$workspace/.env.example"
-for script in doctor.mjs mcp-check.mjs mcp-check-lib.mjs mcp-lib.mjs mcp-sync.mjs agents-block.mjs; do
-  cp "$repo_root/scripts/$script" "$workspace/scripts/$script"
-done
+cp -a "$repo_root/scripts/." "$workspace/scripts/"
 
 source "$repo_root/tests/lib.sh"
 
@@ -31,6 +29,9 @@ ln -s "$(command -v just)" "$fakebin/just"
 ln -s "$(command -v git)" "$fakebin/git"
 ln -s /bin/bash "$fakebin/bash"
 ln -s /bin/sh "$fakebin/sh"
+ln -s "$(command -v cat)" "$fakebin/cat"
+ln -s "$(command -v mkdir)" "$fakebin/mkdir"
+ln -s "$(command -v chmod)" "$fakebin/chmod"
 
 cat > "$fakebin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -63,22 +64,37 @@ SCRIPT
 esac
 SH
 
-chmod +x "$fakebin/gh" "$fakebin/curl"
+cat > "$fakebin/sudo" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *'apt-get install'*)
+    printf '%s\n' '#!/usr/bin/env bash' 'echo "pdftotext 1.0 (test)"' > "$FAKEBIN/pdftotext"
+    chmod +x "$FAKEBIN/pdftotext"
+    ;;
+esac
+exit 0
+SH
 
-safe_path="$fakebin:/usr/local/bin:/usr/bin:/bin"
+chmod +x "$fakebin/gh" "$fakebin/curl" "$fakebin/sudo"
+
+safe_path="$fakebin"
 
 run_doctor() {
   ( cd "$workspace" && HOME="$home" PATH="$safe_path" \
       CONTEXT7_API_KEY="test-key-123" DOCTOR_INSTALL_LOG="$install_log" \
-      DOCTOR_BROWSE_ARGS="$browse_args" \
+      DOCTOR_BROWSE_ARGS="$browse_args" FAKEBIN="$fakebin" \
       node "$workspace/scripts/doctor.mjs" "$workspace" "$@" )
 }
 
 run_doctor_without_context7() {
-  ( cd "$workspace" && HOME="$home" PATH="$safe_path" \
-      env -u CONTEXT7_API_KEY DOCTOR_INSTALL_LOG="$install_log" \
-      DOCTOR_BROWSE_ARGS="$browse_args" \
-      node "$workspace/scripts/doctor.mjs" "$workspace" "$@" )
+  (
+    unset CONTEXT7_API_KEY
+    cd "$workspace" || exit 1
+    HOME="$home" PATH="$safe_path" \
+      DOCTOR_INSTALL_LOG="$install_log" \
+      DOCTOR_BROWSE_ARGS="$browse_args" FAKEBIN="$fakebin" \
+      node "$workspace/scripts/doctor.mjs" "$workspace" "$@"
+  )
 }
 
 # --version is the cheap smoke test the container start relies on.
@@ -92,6 +108,7 @@ set -e
 check "check mode exits non-zero with actions" test "$status" -ne 0
 check "check names the container tool install" contains "$output" "tool.opencode"
 check "check names the browse tool install" contains "$output" "tool.browse"
+check "check names the system tool install" contains "$output" "tool.poppler"
 check "check names the missing .env" contains "$output" "config.env"
 check "check names the git include" contains "$output" "config.git"
 check "check writes no .env" test ! -e "$workspace/.env"
@@ -100,6 +117,7 @@ check "check writes no .env" test ! -e "$workspace/.env"
 output="$(run_doctor 2>&1)"
 check "open code is installed into the user prefix" test -x "$home/.opencode/bin/opencode"
 check "browse is installed into the user prefix" test -x "$home/.local/bin/browse"
+check "poppler-utils is installed" test -x "$fakebin/pdftotext"
 check "installer was invoked" contains "$(cat "$install_log")" "opencode.ai"
 check "browse installer was invoked" contains "$(cat "$install_log")" "browse/install"
 check "browse installer leaves agent config to the project" contains "$(cat "$browse_args")" "--agent none"

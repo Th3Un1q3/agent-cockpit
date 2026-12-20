@@ -124,8 +124,8 @@ try {
     assert.ok(read(join(payload, "opencode.jsonc")).includes('"browse": {'));
   });
   check("payload preserves executable mode", () => {
-    assert.equal(modeOf(join(payload, ".devcontainer/hooks/post-create.sh")), modeOf(join(repoRoot, ".devcontainer/hooks/post-create.sh")));
-    assert.ok(modeOf(join(payload, ".devcontainer/hooks/post-create.sh")) & 0o111);
+    assert.equal(modeOf(join(payload, "tests/doctor.test.sh")), modeOf(join(repoRoot, "tests/doctor.test.sh")));
+    assert.ok(modeOf(join(payload, "tests/doctor.test.sh")) & 0o111);
   });
 
   check("skills source pin matches template version", () => {
@@ -135,8 +135,8 @@ try {
     assert.equal(sourcePin, `Th3Un1q3/agent-cockpit@v${version}`);
   });
   check("skills CLI pin matches manage-skills policy", () => {
-    const shipped = read(join(payload, "scripts/skills.mjs"));
-    const cliPin = shipped.match(/DEFAULT_CLI_VERSION\s*=\s*"([^"]+)"/)?.[1];
+    const shipped = read(join(payload, "scripts/provision.mjs"));
+    const cliPin = shipped.match(/SKILLS_CLI_VERSION\s*=\s*"([^"]+)"/)?.[1];
     const policy = read(join(repoRoot, "skills/manage-skills/policy.default.jsonc"));
     const policyPin = policy.match(/"cli"\s*:\s*\{\s*"version"\s*:\s*"([^"]+)"/)?.[1];
     assert.ok(cliPin && cliPin === policyPin, `CLI pin ${cliPin} != policy pin ${policyPin}`);
@@ -199,10 +199,10 @@ try {
     build(repoRoot, payload);
   });
   check("compare rejects mode-only drift", () => {
-    const script = join(payload, ".devcontainer/hooks/post-create.sh");
+    const script = join(payload, "tests/doctor.test.sh");
     flipExecute(script);
     const problems = compare(repoRoot, payload);
-    contains(problems.join("\n"), "mode differs .devcontainer/hooks/post-create.sh");
+    contains(problems.join("\n"), "mode differs tests/doctor.test.sh");
     build(repoRoot, payload);
   });
   check("compare is clean after rebuilding", () => {
@@ -261,11 +261,11 @@ try {
     }
   });
   check("dist --check rejects mode-only drift", () => {
-    const script = join(fixturePayload, ".devcontainer/hooks/post-create.sh");
+    const script = join(fixturePayload, "tests/doctor.test.sh");
     flipExecute(script);
     const result = runDist(fixture, ["--check"]);
     assert.notEqual(result.status, 0);
-    contains(result.output, "mode differs .devcontainer/hooks/post-create.sh");
+    contains(result.output, "mode differs tests/doctor.test.sh");
     build(fixture, fixturePayload);
   });
   check("fixture payload is current after repair", () => {

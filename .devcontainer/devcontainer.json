@@ -36,7 +36,7 @@
   // The browse relay listens on 127.0.0.1:19988 inside the container; forward it
   // so the browser extension on the host can pair over localhost:19988.
   "forwardPorts": [19988],
-  "postCreateCommand": "bash .devcontainer/hooks/post-create.sh",
+  "postCreateCommand": "just setup",
   "postStartCommand": "bash -c 'just doctor --quiet || true; just skills notice || true'",
   "remoteUser": "vscode",
   "customizations": {

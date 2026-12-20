@@ -1,8 +1,8 @@
 # Git client behaviour for the dev container.
 #
-# Included from ~/.gitconfig by .devcontainer/hooks/post-create.sh, so it applies
-# to every repository in the container and survives a rebuild. `just doctor`
-# verifies the include and restores it. Values live here, not in a setup script.
+# Included from ~/.gitconfig by `just setup` (and kept repaired by `just doctor`),
+# so it applies to every repository in the container and survives a rebuild.
+# Values live here, not in a setup script.
 
 [init]
 	defaultBranch = main

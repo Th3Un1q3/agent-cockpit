@@ -55,6 +55,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = "--version" ]; then echo "openc
   > "$fakebin/opencode"
 printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = "--version" ]; then echo "browse 1.0.0 (test)"; exit 0; fi' 'exit 0' \
   > "$fakebin/browse"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "pdftotext 1.0 (test)"' > "$fakebin/pdftotext"
 cat > "$fakebin/gh" <<'SH'
 #!/usr/bin/env bash
 if [ "$1" = "--version" ]; then echo "gh version 9.9.9 (test)"; exit 0; fi
@@ -62,7 +63,7 @@ if [ "$1" = "auth" ] && [ "$2" = "status" ]; then exit 0; fi
 if [ "$1" = "api" ] && [ "$2" = "user" ]; then echo '{"login":"test"}'; exit 0; fi
 exit 0
 SH
-chmod +x "$fakebin/opencode" "$fakebin/browse" "$fakebin/gh"
+chmod +x "$fakebin/opencode" "$fakebin/browse" "$fakebin/pdftotext" "$fakebin/gh"
 
 HOME="$home" git config --global --add include.path "$workspace/.devcontainer/gitconfig"
 safe_path="$fakebin:/usr/local/bin:/usr/bin:/bin"

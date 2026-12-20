@@ -11,7 +11,7 @@ fakebin="$tmp/bin"
 log="$tmp/npx.log"
 mkdir -p "$root/scripts" "$home" "$fakebin"
 
-cp "$repo_root/scripts/skills.mjs" "$root/scripts/skills.mjs"
+cp -a "$repo_root/scripts/." "$root/scripts/"
 
 source "$repo_root/tests/lib.sh"
 
