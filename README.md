@@ -116,7 +116,7 @@ commit on `master` — landing the bump is the release act.
   the repository — scripts, `AGENTS.md`, `opencode.jsonc` — must come from the
   template.
 - Template options are string substitution only, so a runtime choice needs a
-  companion feature; see `ROADMAP.md`.
+  companion feature; see `docs/design-constraints.md` and issue #12.
 - Skills are installed per repository and never pre-installed. `npx skills add`
   installs *everything* when it detects an agent session, so `scripts/skills.mjs`
   scrubs the agent variables and always passes `-s`.
@@ -127,5 +127,5 @@ Published: v0.1.1 is the latest release at
 `ghcr.io/th3un1q3/agent-cockpit/agentic` (anonymously pullable). Landing a
 template version bump on `master` releases autonomously (tag, GHCR publish
 and GitHub release in one run); pushing a `v*` tag also publishes manually.
-CI verifies every branch and pull request. `ROADMAP.md` is the work that
-remains, written for the agent that picks this up next.
+CI verifies every branch and pull request. Open work and priorities live
+in GitHub Issues.

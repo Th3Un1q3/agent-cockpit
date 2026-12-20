@@ -63,8 +63,9 @@ library of skills it offers.
   `devcontainer templates publish -r ghcr.io -n th3un1q3/agent-cockpit ./src`.
 - **Proof before commit:** `bash tests/run.sh` proves the harness and
   `just dist-check` proves the payload is current.
-- Decisions and open work are in `ROADMAP.md`; read it before changing the
-  container config, the feature set or the skills policy.
+- Open work lives in GitHub Issues; durable design decisions and constraints
+  are in `docs/design-constraints.md` and `docs/adr/`. Read them before changing
+  the container config, the feature set or the skills policy.
 
 ## Agent skills
 

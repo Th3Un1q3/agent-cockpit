@@ -5,7 +5,7 @@
   // doctor, mcp-sync, mcp-check and skills are Node scripts. A project runtime
   // belongs in this list, not in the base image. The template cannot add a
   // feature conditionally (options are string substitution only), so a runtime
-  // choice needs the companion feature described in ROADMAP.md.
+  // choice needs the companion feature tracked in issue #12.
   "features": {
     "ghcr.io/devcontainers/features/git:1": {},
     "ghcr.io/devcontainers/features/github-cli:1": {},

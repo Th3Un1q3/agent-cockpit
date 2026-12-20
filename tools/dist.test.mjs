@@ -152,7 +152,7 @@ try {
   });
   check("payload excludes the docs", () => {
     assert.ok(!existsSync(join(payload, "README.md")));
-    assert.ok(!existsSync(join(payload, "ROADMAP.md")));
+    assert.ok(!existsSync(join(payload, "docs")));
     assert.ok(!existsSync(join(payload, "catalog.md")));
   });
   check("payload excludes maintainer tooling", () => {
