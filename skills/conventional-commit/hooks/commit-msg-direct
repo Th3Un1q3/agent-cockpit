@@ -1,0 +1,3 @@
+#!/bin/sh
+# Narrow hook: commit message validation lives in scripts/commit-check.mjs.
+exec node scripts/commit-check.mjs --message-file "$1" >/dev/null

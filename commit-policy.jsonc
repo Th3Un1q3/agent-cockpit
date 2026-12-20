@@ -1,0 +1,10 @@
+{
+  // Allowed Conventional Commit types.
+  "types": ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"],
+
+  // Allowed scopes; an empty list permits any scope. Scope is always optional.
+  "scopes": [],
+
+  // Printed after each validation failure.
+  "failureMessage": "Use the conventional-commit skill to shape commit content and message."
+}

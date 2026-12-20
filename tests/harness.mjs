@@ -33,10 +33,12 @@ let cleanupRegistered = false;
 
 const SCAFFOLD = [
   ".devcontainer",
+  ".githooks",
   ".opencode",
   "mcp",
   "scripts",
   ".env.example",
+  "commit-policy.jsonc",
   "justfile",
   "opencode.jsonc",
   "AGENTS.md",

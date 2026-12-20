@@ -10,6 +10,7 @@ import {
   checkAgentsBlock,
   checkDependencies,
   checkGitConfig,
+  checkGitHooks,
   checkMcpConfig,
   checkOwnership,
   effectiveEnvironment,
@@ -180,6 +181,28 @@ test("provision module direct interface", () => {
   ws.remove(".devcontainer/gitconfig");
   assert.equal(checkGitConfig({ root: ws.root, home: ws.home, env, repair: false }).status, "action");
   ws.copyFromRepo(".devcontainer/gitconfig");
+
+  const hookWs = createWorkspace();
+  const hookEnv = hookWs.env({});
+  assert.equal(checkGitHooks({ root: hookWs.root, env: hookEnv, repair: false }).status, "ok");
+  assert.equal(hookWs.run("git", ["init", "-q"], { cwd: hookWs.root }).ok, true);
+  assert.equal(checkGitHooks({ root: hookWs.root, env: hookEnv, repair: false }).status, "action");
+  assert.equal(checkGitHooks({ root: hookWs.root, env: hookEnv, repair: true }).status, "fixed");
+  assert.equal(checkGitHooks({ root: hookWs.root, env: hookEnv, repair: false }).status, "ok");
+  hookWs.run("git", ["config", "--local", "core.hooksPath", ".other"], { cwd: hookWs.root });
+  const hookConflict = checkGitHooks({ root: hookWs.root, env: hookEnv, repair: false });
+  assert.equal(hookConflict.status, "action");
+  assert.match(hookConflict.detail, /core\.hooksPath is/);
+  hookWs.run("git", ["config", "--local", "--unset", "core.hooksPath"], { cwd: hookWs.root });
+  hookWs.write(".git/hooks/commit-msg", "#!/bin/sh\n");
+  const legacyHook = checkGitHooks({ root: hookWs.root, env: hookEnv, repair: false });
+  assert.equal(legacyHook.status, "action");
+  assert.match(legacyHook.detail, /already exists/);
+  hookWs.remove(".git/hooks/commit-msg");
+  hookWs.remove(".githooks/commit-msg");
+  const missingHook = checkGitHooks({ root: hookWs.root, env: hookEnv, repair: false });
+  assert.equal(missingHook.status, "action");
+  assert.match(missingHook.detail, /missing/);
 
   const agentsCheck = checkAgentsBlock(ws.root, { repair: false });
   assert.equal(agentsCheck.status, "ok");

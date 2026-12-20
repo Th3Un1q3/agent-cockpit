@@ -125,6 +125,7 @@ test("skills catalogue and install flows", () => {
     assert.ok(offeredIndex >= 0 && installedIndex > offeredIndex);
     const section = catalog.slice(offeredIndex, installedIndex).join("\n");
     assert.equal((section.match(/`manage-skills`/g) ?? []).length, 1);
+    assert.equal((section.match(/`conventional-commit`/g) ?? []).length, 1);
     assert.doesNotMatch(section, /environment-check/);
   }
 });

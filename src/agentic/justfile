@@ -13,6 +13,10 @@ doctor *args:
 test:
     @cd "{{justfile_directory()}}" && node --test --test-reporter=spec tests/*.test.mjs
 
+# Validate commit messages against commit-policy.jsonc; no args checks HEAD.
+commit-check *args:
+    @node "{{justfile_directory()}}/scripts/commit-check.mjs" {{args}}
+
 # Verify the OpenCode MCP config matches mcp/servers.json and carries no credential.
 mcp-check:
     @node "{{justfile_directory()}}/scripts/mcp-check.mjs" "{{justfile_directory()}}"

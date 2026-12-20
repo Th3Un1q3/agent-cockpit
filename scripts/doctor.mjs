@@ -14,6 +14,7 @@ import {
   checkAgentsBlock,
   checkDependencies,
   checkGitConfig,
+  checkGitHooks,
   checkMcpConfig,
   checkOwnership,
   effectiveEnvironment,
@@ -81,6 +82,8 @@ async function main() {
   add("configs", "config.mcp", mcp.status, mcp.detail);
   const git = checkGitConfig({ root, home, env, repair: !checkOnly });
   if (git) add("configs", "config.git", git.status, git.detail);
+  const hooks = checkGitHooks({ root, env, repair: !checkOnly });
+  if (hooks) add("configs", "config.git-hooks", hooks.status, hooks.detail);
 
   // Credentials -----------------------------------------------------------
   checkContext7({ add, env });

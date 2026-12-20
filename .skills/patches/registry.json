@@ -5,6 +5,10 @@
       {
         "file": "implement/01-sessions-started-work-without-claiming-tickets-o.patch",
         "reason": "Sessions started work without claiming tickets or updating status; the issue workflow now requires issue-start first"
+      },
+      {
+        "file": "implement/02-implement-runs-must-use-conventional-commit-guid.patch",
+        "reason": "Implement runs must use conventional-commit guidance, push completed work, and close complete tickets with the commit message"
       }
     ]
   }

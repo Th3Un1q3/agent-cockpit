@@ -136,6 +136,7 @@ export function runSetup({ root, home, env = process.env, check = false }) {
 
   push("config.ownership", checkOwnership({ home, env: effective, repair: !check }));
   push("config.git", checkGitConfig({ root, home, env: effective, repair: !check }));
+  push("config.git-hooks", checkGitHooks({ root, env: effective, repair: !check }));
 
   const dependencies = check
     ? checkDependencies({ env: effective })
@@ -485,6 +486,87 @@ function resolveGitPath(value, home) {
   if (value === "~") return home;
   if (value.startsWith("~/")) return resolve(home, value.slice(2));
   return isAbsolute(value) ? resolve(value) : resolve(home, value);
+}
+
+// Repo-local git hooks -----------------------------------------------------
+
+export function checkGitHooks({ root, env, repair = false }) {
+  const git = findCommand("git", env);
+  if (!git) return null;
+  const repo = spawnSync(git, ["-C", root, "rev-parse", "--git-dir"], {
+    env,
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  if (repo.status !== 0) {
+    return { status: "ok", detail: "not a git repository; hooks skipped" };
+  }
+  const hookPath = join(root, ".githooks", "commit-msg");
+  if (!existsSync(hookPath)) {
+    return { status: "action", detail: ".githooks/commit-msg is missing; restore it from the repository" };
+  }
+  try {
+    if ((statSync(hookPath).mode & 0o111) === 0) {
+      return { status: "action", detail: ".githooks/commit-msg is not executable; run: chmod +x .githooks/commit-msg" };
+    }
+  } catch {
+    return { status: "action", detail: ".githooks/commit-msg is unreadable; restore it from the repository" };
+  }
+
+  const readPath = () =>
+    spawnSync(git, ["-C", root, "config", "--local", "--get", "core.hooksPath"], {
+      env,
+      encoding: "utf8",
+      timeout: 10000,
+    });
+  const configured = readPath();
+  const current = configured.status === 0 ? configured.stdout.trim() : "";
+  const expected = ".githooks";
+  const resolvedCurrent = current ? (isAbsolute(current) ? resolve(current) : resolve(root, current)) : "";
+  const resolvedExpected = resolve(root, expected);
+  if (current && resolvedCurrent === resolvedExpected) {
+    return { status: "ok", detail: `core.hooksPath=${current}` };
+  }
+  if (current) {
+    return {
+      status: "action",
+      detail: `core.hooksPath is "${current}"; expected "${expected}"; resolve the conflict manually`,
+    };
+  }
+
+  const hooksDirResult = spawnSync(git, ["-C", root, "rev-parse", "--git-path", "hooks"], {
+    env,
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  if (hooksDirResult.status === 0) {
+    const rawHooksDir = hooksDirResult.stdout.trim();
+    const hooksDir = isAbsolute(rawHooksDir) ? rawHooksDir : resolve(root, rawHooksDir);
+    if (existsSync(join(hooksDir, "commit-msg"))) {
+      return {
+        status: "action",
+        detail: ".git/hooks/commit-msg already exists; merge it into .githooks/commit-msg before wiring core.hooksPath",
+      };
+    }
+  }
+
+  if (!repair) {
+    return { status: "action", detail: `core.hooksPath is not set to ${expected}; run just setup or just doctor to wire it` };
+  }
+  const written = spawnSync(git, ["-C", root, "config", "--local", "core.hooksPath", expected], {
+    env,
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  if (written.status !== 0) {
+    const reason = firstLine(written.stderr) || "git config failed";
+    return { status: "action", detail: `cannot set core.hooksPath: ${reason}` };
+  }
+  const after = readPath();
+  if (after.status === 0 && after.stdout.trim() === expected) {
+    return { status: "fixed", detail: `core.hooksPath=${expected}` };
+  }
+  return { status: "action", detail: `wrote core.hooksPath but it does not read back as ${expected}` };
 }
 
 // Managed AGENTS.md block --------------------------------------------------

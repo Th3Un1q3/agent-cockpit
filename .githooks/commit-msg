@@ -1,0 +1,3 @@
+#!/bin/sh
+# Narrow hook: commit message validation lives in the just recipe.
+exec just commit-check --message-file "$1" >/dev/null

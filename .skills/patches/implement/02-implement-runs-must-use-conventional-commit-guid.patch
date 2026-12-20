@@ -1,0 +1,13 @@
+diff --git a/.agents/skills/implement/SKILL.md b/.agents/skills/implement/SKILL.md
+index 8ffbfee..3403340 100644
+--- a/.agents/skills/implement/SKILL.md
++++ b/.agents/skills/implement/SKILL.md
+@@ -12,6 +12,6 @@ Call the Skill tool with "tdd" where possible, at pre-agreed seams.
+ 
+ Run typechecking regularly, single test files regularly, and the full test suite once at the end.
+ 
+-Once done, commit your work to the current branch.
++Before committing, load and follow the `conventional-commit` skill so commit content and message match the repository's commit-policy.jsonc. When the ticket is complete, include a closing keyword such as `Closes #<number>` in the commit message; otherwise use `Refs #<number>` or omit it.
+ 
+-Then call the Skill tool with "code-review" to review the work. Commit any fixes on top.
++Once done, call the Skill tool with "code-review" to review the work, fix the findings, then commit your work to the current branch and push it. After pushing, if the ticket is complete, verify the issue is closed and ensure its native status is Done (`just issue-finish <number>` if needed).
