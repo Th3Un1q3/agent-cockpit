@@ -61,7 +61,7 @@ library of skills it offers.
 - **Publish from a built payload**, never from the root:
   `just dist` then
   `devcontainer templates publish -r ghcr.io -n th3un1q3/agent-cockpit ./src`.
-- **Proof before commit:** `bash tests/run.sh` proves the harness and
+- **Proof before commit:** `just test` proves the harness and
   `just dist-check` proves the payload is current.
 - Open work lives in GitHub Issues; durable design decisions and constraints
   are in `docs/design-constraints.md` and `docs/adr/`. Read them before changing

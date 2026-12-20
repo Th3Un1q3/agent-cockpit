@@ -7,7 +7,7 @@ name: release
 # publish-template core rather than by reacting to the tag.
 #
 # Decision logic lives in tools/release-decision.mjs and is unit-tested by
-# tools/release-decision.test.sh; this workflow only gathers its inputs.
+# tests/release-decision.test.mjs; this workflow only gathers its inputs.
 
 on:
   push:
@@ -120,8 +120,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify
         uses: ./.github/actions/verify
-        with:
-          include_decision_tests: "true"
 
   tag:
     name: create the tag

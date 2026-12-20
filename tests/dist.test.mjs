@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -6,6 +7,7 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -15,8 +17,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build, compare } from "./dist.mjs";
+import { build, compare } from "../tools/dist.mjs";
 
+test("dist inventory and drift checks", () => {
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const distScript = join(repoRoot, "tools/dist.mjs");
 const work = mkdtempSync(join(tmpdir(), "agent-cockpit-dist-test-"));
@@ -92,7 +95,7 @@ try {
     assert.ok(existsSync(join(payload, "scripts/doctor.mjs")));
   });
   check("payload has the test suite", () => {
-    assert.ok(existsSync(join(payload, "tests/run.sh")));
+    assert.ok(existsSync(join(payload, "tests/doctor.test.mjs")));
   });
   check("payload has the justfile", () => {
     assert.ok(existsSync(join(payload, "justfile")));
@@ -123,9 +126,8 @@ try {
   check("payload configures the browse MCP server", () => {
     assert.ok(read(join(payload, "opencode.jsonc")).includes('"browse": {'));
   });
-  check("payload preserves executable mode", () => {
-    assert.equal(modeOf(join(payload, "tests/doctor.test.sh")), modeOf(join(repoRoot, "tests/doctor.test.sh")));
-    assert.ok(modeOf(join(payload, "tests/doctor.test.sh")) & 0o111);
+  check("payload preserves file modes", () => {
+    assert.equal(modeOf(join(payload, "tests/doctor.test.mjs")), modeOf(join(repoRoot, "tests/doctor.test.mjs")));
   });
 
   check("skills source pin matches template version", () => {
@@ -173,7 +175,11 @@ try {
   });
 
   check("payload tests pass", () => {
-    const result = spawnSync("bash", [join(payload, "tests/run.sh")], {
+    const files = readdirSync(join(payload, "tests"))
+      .filter((name) => name.endsWith(".test.mjs"))
+      .sort()
+      .map((name) => join("tests", name));
+    const result = spawnSync(process.execPath, ["--test", "--test-reporter=spec", ...files], {
       cwd: payload,
       encoding: "utf8",
     });
@@ -199,10 +205,10 @@ try {
     build(repoRoot, payload);
   });
   check("compare rejects mode-only drift", () => {
-    const script = join(payload, "tests/doctor.test.sh");
+    const script = join(payload, "tests/doctor.test.mjs");
     flipExecute(script);
     const problems = compare(repoRoot, payload);
-    contains(problems.join("\n"), "mode differs tests/doctor.test.sh");
+    contains(problems.join("\n"), "mode differs tests/doctor.test.mjs");
     build(repoRoot, payload);
   });
   check("compare is clean after rebuilding", () => {
@@ -261,11 +267,11 @@ try {
     }
   });
   check("dist --check rejects mode-only drift", () => {
-    const script = join(fixturePayload, "tests/doctor.test.sh");
+    const script = join(fixturePayload, "tests/doctor.test.mjs");
     flipExecute(script);
     const result = runDist(fixture, ["--check"]);
     assert.notEqual(result.status, 0);
-    contains(result.output, "mode differs tests/doctor.test.sh");
+    contains(result.output, "mode differs tests/doctor.test.mjs");
     build(fixture, fixturePayload);
   });
   check("fixture payload is current after repair", () => {
@@ -276,6 +282,5 @@ try {
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
-
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed === 0 ? 0 : 1);
+assert.equal(failed, 0, `${failed} dist checks failed`);
+});

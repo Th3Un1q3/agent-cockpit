@@ -19,7 +19,7 @@ import { SKILLS_CLI_VERSION } from "./provision.mjs";
 
 // Pinned defaults: the skills source ref follows the template release era
 // (bump in the same commit as template/devcontainer-template.json's version;
-// tools/dist.test.sh enforces the match) and the CLI version is owned by the
+// tests/dist.test.mjs enforces the match) and the CLI version is owned by the
 // provisioning module (mirroring manage-skills' policy default). Env overrides
 // below still win for maintainers.
 const DEFAULT_SOURCE = "Th3Un1q3/agent-cockpit@v0.1.1";

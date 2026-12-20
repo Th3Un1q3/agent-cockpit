@@ -16,8 +16,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Repository verification
         uses: ./.github/actions/verify
-        with:
-          include_decision_tests: "true"
 
   template-smoke:
     name: template smoke test

@@ -86,8 +86,8 @@ just skills add <name>      # install exactly one
 ## Working on it
 
 ```sh
-bash tests/run.sh      # the harness: doctor, MCP, skills, managed block, worktrees
-bash tools/dist.test.sh # the payload: inventory, modes, drift, consumer-shaped run
+just test              # the harness and maintainer tool tests on Node 26
+just test-coverage     # run tests with the coverage gate
 just config-check      # devcontainer.json against the vendored spec schema
 just dist              # rebuild src/agentic
 just dist-check        # fail if it is stale

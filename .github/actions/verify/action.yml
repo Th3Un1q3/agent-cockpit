@@ -1,15 +1,7 @@
 name: Verify
 description: >-
   Repository verification shared by verify, release and publish workflows.
-  Runs on Node 26 inside the repository's own devcontainer. The
-  release-decision tests are opt-in so the manual tag-publish path keeps
-  exactly its original gate.
-
-inputs:
-  include_decision_tests:
-    description: "Also run tools/release-decision.test.sh inside the devcontainer"
-    required: false
-    default: "false"
+  Runs on Node 26 inside the repository's own devcontainer.
 
 runs:
   using: composite
@@ -39,15 +31,4 @@ runs:
         devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
           --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
           --remote-env GH_TOKEN="$GH_TOKEN" \
-          bash -lc 'just dist-check && just config-check && just test && bash tools/dist.test.sh'
-    - name: Release decision tests
-      if: ${{ inputs.include_decision_tests == 'true' }}
-      shell: bash
-      env:
-        CONTEXT7_API_KEY: ci-placeholder
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
-          --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
-          --remote-env GH_TOKEN="$GH_TOKEN" \
-          bash -lc 'bash tools/release-decision.test.sh'
+          bash -lc 'just dist-check && just config-check && just test && just test-coverage'
