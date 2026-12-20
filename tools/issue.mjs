@@ -109,6 +109,16 @@ function applyStatus(issue, status, duplicateIssueId) {
   return updated;
 }
 
+const STATUS = {
+  duplicate: "Duplicate",
+  inProgress: "In progress",
+  done: "Done",
+};
+
+function sameStatus(issue, target) {
+  return (issue.status?.name ?? "").toLowerCase() === target.name.toLowerCase();
+}
+
 function report(issueBefore, issueAfter) {
   const from = issueBefore.status?.name ?? "none";
   const to = issueAfter.status?.name ?? "unknown";
@@ -153,43 +163,42 @@ function main() {
   }
   const [command, ...rest] = argv;
   if (!command) throw new IssueError(USAGE.trim(), 2);
+  if (!["status", "start", "finish"].includes(command)) throw new IssueError(`unknown command "${command}"`, 2);
   const flags = parseFlags(rest);
-  const repo = resolveRepo(flags.repo);
+  const { positional, duplicateOf } = flags;
 
   if (command === "status") {
-    const { positional, duplicateOf } = flags;
     if (positional.length !== 2) throw new IssueError('usage: issue.mjs status <number> "<status>" [--duplicate-of <number>]', 2);
     const number = parseNumber(positional[0], "issue number");
+    const repo = resolveRepo(flags.repo);
     const { issue, statuses } = fetchIssue(repo, number);
     const target = findStatus(statuses, positional[1]);
-    if (target.name.toLowerCase() === "duplicate") {
-      if (!duplicateOf) throw new IssueError('status "Duplicate" requires --duplicate-of <number>', 2);
-    } else if (duplicateOf) {
-      throw new IssueError('--duplicate-of is only valid with status "Duplicate"', 2);
-    }
-    if (issue.status?.name?.toLowerCase() === target.name.toLowerCase()) {
+    const isDuplicate = target.name.toLowerCase() === STATUS.duplicate.toLowerCase();
+    if (isDuplicate && !duplicateOf) throw new IssueError('status "Duplicate" requires --duplicate-of <number>', 2);
+    if (!isDuplicate && duplicateOf) throw new IssueError('--duplicate-of is only valid with status "Duplicate"', 2);
+    if (sameStatus(issue, target)) {
       process.stdout.write(`issue #${issue.number}: unchanged (${issue.status.name})\n`);
       return;
     }
-    const duplicateIssueId = target.name.toLowerCase() === "duplicate" ? fetchIssueId(repo, duplicateOf) : undefined;
+    const duplicateIssueId = isDuplicate ? fetchIssueId(repo, duplicateOf) : undefined;
     report(issue, applyStatus(issue, target, duplicateIssueId));
     return;
   }
 
+  if (positional.length !== 1) throw new IssueError(`usage: issue.mjs ${command} <number>`, 2);
+  if (duplicateOf) throw new IssueError('--duplicate-of is only valid with status "Duplicate"', 2);
+  const number = parseNumber(positional[0], "issue number");
+  const repo = resolveRepo(flags.repo);
+  const { issue, statuses } = fetchIssue(repo, number);
+
   if (command === "start") {
-    const { positional, duplicateOf } = flags;
-    if (positional.length !== 1) throw new IssueError("usage: issue.mjs start <number>", 2);
-    if (duplicateOf) throw new IssueError("--duplicate-of is only valid with status \"Duplicate\"", 2);
-    const number = parseNumber(positional[0], "issue number");
-    const { issue, statuses } = fetchIssue(repo, number);
-    const target = findStatus(statuses, "In progress");
+    const target = findStatus(statuses, STATUS.inProgress);
     const labels = (issue.labels?.nodes ?? []).map((entry) => entry.name);
-    const editArgs = [
+    runGh([
       "issue", "edit", String(number), "--repo", `${repo.owner}/${repo.name}`, "--add-assignee", "@me",
       ...(labels.includes("ready-for-agent") ? ["--remove-label", "ready-for-agent"] : []),
-    ];
-    runGh(editArgs);
-    if (issue.status?.name?.toLowerCase() === target.name.toLowerCase()) {
+    ]);
+    if (sameStatus(issue, target)) {
       process.stdout.write(`issue #${number}: already ${target.name}\n`);
       return;
     }
@@ -197,22 +206,12 @@ function main() {
     return;
   }
 
-  if (command === "finish") {
-    const { positional, duplicateOf } = flags;
-    if (positional.length !== 1) throw new IssueError("usage: issue.mjs finish <number>", 2);
-    if (duplicateOf) throw new IssueError("--duplicate-of is only valid with status \"Duplicate\"", 2);
-    const number = parseNumber(positional[0], "issue number");
-    const { issue, statuses } = fetchIssue(repo, number);
-    const target = findStatus(statuses, "Done");
-    if (issue.status?.name?.toLowerCase() === target.name.toLowerCase()) {
-      process.stdout.write(`issue #${number}: already ${target.name}\n`);
-      return;
-    }
-    report(issue, applyStatus(issue, target));
+  const target = findStatus(statuses, STATUS.done);
+  if (sameStatus(issue, target)) {
+    process.stdout.write(`issue #${number}: already ${target.name}\n`);
     return;
   }
-
-  throw new IssueError(`unknown command "${command}"`, 2);
+  report(issue, applyStatus(issue, target));
 }
 
 try {

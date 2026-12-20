@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { createWorkspace, repoRoot } from "./harness.mjs";
+import { createWorkspace } from "./harness.mjs";
 
 const FAKE_GH = String.raw`#!/usr/bin/env node
 const fs = require("node:fs");
@@ -125,8 +124,7 @@ function runIssue(ws, args, { data = fixture(), env = {} } = {}) {
   ws.write("fixture.json", `${JSON.stringify(data)}\n`);
   const logPath = ws.path("gh.log");
   rmSync(logPath, { force: true });
-  const result = ws.run(process.execPath, [join(repoRoot, "tools/issue.mjs"), ...args], {
-    cwd: ws.root,
+  const result = ws.runScript("tools/issue.mjs", args, {
     env: { FAKE_GH_FIXTURE: fixturePath, FAKE_GH_LOG: logPath, ...env },
   });
   const calls = existsSync(logPath)
@@ -267,6 +265,14 @@ test("issue validates command input and reports gh failures", () => {
   run = runIssue(ws, ["bogus", "21", "--repo", "acme/repo"]);
   assert.equal(run.status, 2);
   assert.match(run.output, /unknown command "bogus"/);
+
+  run = runIssue(ws, ["bogus"], { env: { PATH: ws.home } });
+  assert.equal(run.status, 2);
+  assert.match(run.output, /unknown command "bogus"/);
+
+  run = runIssue(ws, ["status"], { env: { PATH: ws.home } });
+  assert.equal(run.status, 2);
+  assert.match(run.output, /usage:/);
 
   run = runIssue(ws, []);
   assert.equal(run.status, 2);

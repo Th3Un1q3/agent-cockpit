@@ -12,7 +12,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Native issue statuses**: issues use GitHub's planning statuses, which are separate from triage labels: `Draft`, `Backlog`, `Todo`, `In progress`, `In review`, `Done`, `Not planned`, `Duplicate`. Set them with `just issue-status <number> "<status>"` (add `--duplicate-of <number>` for `Duplicate`) or the `start`/`finish` recipes below. These wrap the GraphQL `setIssueStatus` mutation because the pinned `gh` CLI has no status flag; do not create status-named labels.
+- **Native issue statuses**: issues use GitHub's planning statuses, which are separate from triage labels: `Draft`, `Backlog`, `Todo`, `In progress`, `In review`, `Done`, `Not planned`, `Duplicate`. Set them with `just issue-status <number> "<status>"` (add `--duplicate-of <number>` for `Duplicate`) or the `just issue-start` / `just issue-finish` recipes. These wrap the GraphQL `setIssueStatus` mutation because the pinned `gh` CLI has no status flag; do not create status-named labels.
 - **Issue lifecycle**:
   - `Draft` / `Backlog`: not ready for work — unrefined, waiting on triage/info, or queued.
   - `Todo`: specified and ready — use with `ready-for-agent` or `ready-for-human`.
