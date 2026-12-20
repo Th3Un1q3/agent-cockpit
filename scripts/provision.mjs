@@ -49,12 +49,11 @@ const OWNED_DIRECTORIES = [
 ];
 
 const DEPENDENCIES = [
-  { name: "node", id: "tool.node", kind: "container", command: "node" },
-  { name: "just", id: "tool.just", kind: "container", command: "just" },
-  { name: "git", id: "tool.git", kind: "container", command: "git" },
-  { name: "gh", id: "tool.gh", kind: "container", command: "gh" },
+  { id: "tool.node", kind: "container", command: "node" },
+  { id: "tool.just", kind: "container", command: "just" },
+  { id: "tool.git", kind: "container", command: "git" },
+  { id: "tool.gh", kind: "container", command: "gh" },
   {
-    name: "poppler",
     id: "tool.poppler",
     kind: "system",
     command: "pdftotext",
@@ -62,7 +61,6 @@ const DEPENDENCIES = [
       "sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils && sudo rm -rf /var/lib/apt/lists/*",
   },
   {
-    name: "opencode",
     id: "tool.opencode",
     kind: "user-local",
     command: "opencode",
@@ -74,7 +72,6 @@ const DEPENDENCIES = [
     },
   },
   {
-    name: "browse",
     id: "tool.browse",
     kind: "user-local",
     command: "browse",
@@ -233,20 +230,9 @@ export function effectiveEnvironment(baseEnv, dotenv) {
 export function checkDependencies({ env }) {
   return DEPENDENCIES.map((dependency) => {
     const found = findCommand(dependency.command, env);
-    if (found) {
-      return {
-        id: dependency.id,
-        status: "ok",
-        detail: versionOf(found, env),
-      };
-    }
-    if (dependency.kind === "container") {
-      return {
-        id: dependency.id,
-        status: "action",
-        detail: "missing; rebuild the devcontainer (container-owned tool)",
-      };
-    }
+    if (found) return foundDependency(dependency, found, env);
+    const containerMissing = containerDependencyMissing(dependency);
+    if (containerMissing) return containerMissing;
     return {
       id: dependency.id,
       status: "action",
@@ -258,33 +244,47 @@ export function checkDependencies({ env }) {
 export function installDependencies({ env }) {
   return DEPENDENCIES.map((dependency) => {
     const found = findCommand(dependency.command, env);
-    if (found) {
-      return { id: dependency.id, status: "ok", detail: versionOf(found, env) };
-    }
-    if (dependency.kind === "container") {
-      return {
-        id: dependency.id,
-        status: "action",
-        detail: "missing; rebuild the devcontainer (container-owned tool)",
-      };
-    }
+    if (found) return foundDependency(dependency, found, env);
+    const containerMissing = containerDependencyMissing(dependency);
+    if (containerMissing) return containerMissing;
     const command = dependency.installer(env);
     const ran = runInstaller(command, env);
     const after = findCommand(dependency.command, env);
-    if (ran && after) {
+    if (ran.ok && after) {
       return { id: dependency.id, status: "fixed", detail: versionOf(after, env) };
     }
-    return { id: dependency.id, status: "action", detail: `installer failed; run: ${command}` };
+    const reason = ran.failure || (after ? "" : " installed binary was not found");
+    return {
+      id: dependency.id,
+      status: "action",
+      detail: `installer failed${reason}; run: ${command}`,
+    };
   });
 }
 
+function foundDependency(dependency, found, env) {
+  return { id: dependency.id, status: "ok", detail: versionOf(found, env) };
+}
+
+function containerDependencyMissing(dependency) {
+  if (dependency.kind !== "container") return null;
+  return {
+    id: dependency.id,
+    status: "action",
+    detail: "missing; rebuild the devcontainer (container-owned tool)",
+  };
+}
+
 function runInstaller(command, env) {
-  const result = spawnSync("/bin/bash", ["-c", command], {
+  const result = spawnSync("/bin/bash", ["-o", "pipefail", "-c", command], {
     env,
     encoding: "utf8",
     timeout: 300000,
   });
-  return result.status === 0;
+  if (result.status === 0) return { ok: true, failure: "" };
+  const detail = firstLine(result.stderr) || firstLine(result.stdout) || result.error?.message || "";
+  const status = typeof result.status === "number" ? `exit ${result.status}` : "aborted";
+  return { ok: false, failure: ` (${status}${detail ? `: ${detail}` : ""})` };
 }
 
 export function findCommand(name, env) {
@@ -331,8 +331,8 @@ export function checkOwnership({ home, env, repair = false }) {
       status: "action",
       detail:
         before.wrong.length > 0
-          ? `wrong ownership under ${wrongText}; run just doctor to fix`
-          : `missing ${missingText}; run just doctor to create`,
+          ? `wrong ownership under ${wrongText}; run just setup or just doctor to fix`
+          : `missing ${missingText}; run just setup or just doctor to create`,
     };
   }
 
@@ -368,9 +368,7 @@ function inspectOwnership(home, directories) {
   const uid = process.getuid?.() ?? 0;
   const gid = process.getgid?.() ?? 0;
 
-  const local = join(home, ".local");
-  const roots = existsSync(local) ? [local] : directories.filter((directory) => existsSync(directory));
-  for (const root of roots) {
+  for (const root of existingOwnershipRoots(home, directories)) {
     walk(root, (path) => {
       try {
         const information = lstatSync(path);
@@ -449,7 +447,10 @@ export function checkGitConfig({ root, home, env, repair = false }) {
   }
 
   if (!repair) {
-    return { status: "action", detail: "not included from ~/.gitconfig; run just doctor to wire it" };
+    return {
+      status: "action",
+      detail: "not included from ~/.gitconfig; run just setup or just doctor to wire it",
+    };
   }
 
   const written = spawnSync(git, ["config", "--global", "--add", "include.path", source], {
@@ -509,7 +510,7 @@ export function checkAgentsBlock(root, { repair = false } = {}) {
 
   if (!repair) {
     const reason = current === null ? "managed block markers are missing" : "managed block is stale";
-    return { status: "action", detail: `${reason}; run just doctor to rewrite it` };
+    return { status: "action", detail: `${reason}; run just setup or just doctor to rewrite it` };
   }
 
   try {
@@ -553,7 +554,10 @@ export function checkMcpConfig(root, env, { repair = false } = {}) {
   }
 
   if (!repair) {
-    return { status: "action", detail: `${problems[0].message}; run just doctor to regenerate` };
+    return {
+      status: "action",
+      detail: `${problems[0].message}; run just setup or just doctor to regenerate`,
+    };
   }
 
   const opencodePath = join(root, "opencode.jsonc");

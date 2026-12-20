@@ -21,6 +21,7 @@ import {
   findCommand,
   installDependencies,
   readDotEnv,
+  SKILLS_CLI_VERSION,
 } from "./provision.mjs";
 import { isObject, loadDefinitions, referencedVariables, resolveHeaders } from "./mcp-lib.mjs";
 import { readManagedBlock } from "./agents-block.mjs";
@@ -198,7 +199,12 @@ function checkSkills({ add, root }) {
     add("skills", "skills", "ok", `${names.length}/${names.length} installed`);
     return;
   }
-  add("skills", "skills", "action", `missing: ${missing.join(", ")}; run: npx skills update`);
+  add(
+    "skills",
+    "skills",
+    "action",
+    `missing: ${missing.join(", ")}; run: npx -y skills@${SKILLS_CLI_VERSION} update`,
+  );
 }
 
 async function checkMcpOnline({ add, env, root }) {

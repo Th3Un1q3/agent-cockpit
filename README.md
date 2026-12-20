@@ -48,14 +48,16 @@ drifts.
   the browse relay port `19988` forwarded to the host, `just setup` as the
   post-create command and a post-start doctor.
 - `scripts/` — `provision` (the explicit software list and shared setup/repair
-  helpers behind `just setup`), `doctor` (verify, repair and install missing
-  user-local tools; `just doctor --online` also reports upstream template
-  drift), `mcp-sync` and `mcp-check` (one source of truth for MCP servers),
-  `skills` (offer the library), `worktree-prune`.
+  helpers behind `just setup`), `doctor` (verify, repair and guide; fixes
+  missing software through the shared provisioning step, and `just doctor
+  --online` also reports upstream template drift), `mcp-sync` and `mcp-check`
+  (one source of truth for MCP servers), `skills` (offer the library),
+  `worktree-prune`.
 - `mcp/servers.json` — Context7 and DeepWiki (remote) and Browse (local
   stdio). Linear is deliberately absent.
-- **Browse** — `doctor` installs the [Browse](https://opencode.ai/product/browse)
-  CLI, which gives OpenCode tools for your real browser. Add the Chrome
+- **Browse** — `just setup` installs the
+  [Browse](https://opencode.ai/product/browse) CLI (and doctor repairs it if
+  missing), which gives OpenCode tools for your real browser. Add the Chrome
   extension, run `browse pair` in the container, and enter the code under
   **Extensions → browse → Options → advanced** with relay address
   `localhost:19988`; the relay runs inside the container on `127.0.0.1:19988`

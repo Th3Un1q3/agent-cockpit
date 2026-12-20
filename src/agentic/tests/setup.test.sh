@@ -56,7 +56,7 @@ for argument in "$@"; do url="$argument"; done
 printf '%s\n' "$*" >> "$SETUP_CURL_LOG"
 case "$url" in
   *browse/install*)
-    [ "${SETUP_CURL_FAIL:-0}" = "1" ] && exit 1
+    [ "${SETUP_CURL_FAIL:-0}" = "1" ] && { echo "network down" >&2; exit 1; }
     cat <<'SCRIPT'
 if [ -n "${SETUP_BROWSE_ARGS:-}" ]; then printf '%s\n' "$*" >> "$SETUP_BROWSE_ARGS"; fi
 mkdir -p "$HOME/.local/bin"
@@ -66,7 +66,7 @@ chmod +x "$HOME/.local/bin/browse"
 SCRIPT
     ;;
   *opencode.ai*)
-    [ "${SETUP_CURL_FAIL:-0}" = "1" ] && exit 1
+    [ "${SETUP_CURL_FAIL:-0}" = "1" ] && { echo "network down" >&2; exit 1; }
     mkdir -p "$HOME/.opencode/bin"
     printf '%s\n' '#!/usr/bin/env bash' 'echo "opencode v9.9.9 (installed)"' \
       > "$HOME/.opencode/bin/opencode"
@@ -132,6 +132,23 @@ check "generated config references context7 env" \
   grep -q 'Bearer {env:CONTEXT7_API_KEY}' "$workspace/opencode.jsonc"
 check "generated config includes browse" grep -q '"/home/vscode/.local/bin/browse"' "$workspace/opencode.jsonc"
 
+# Setup check mode exits 0 when everything is in place; the just recipe forwards --check.
+set +e
+output="$(run_setup --check 2>&1)"
+status=$?
+set -e
+check "setup check passes when current" test "$status" -eq 0
+check "setup check reports no actions" contains "$output" "0 actions"
+set +e
+output="$(cd "$workspace" && HOME="$home" PATH="$safe_path" \
+  CONTEXT7_API_KEY="test-key-123" SETUP_CURL_LOG="$logs/curl.log" \
+  SETUP_SUDO_LOG="$logs/sudo.log" SETUP_BROWSE_ARGS="$logs/browse-args.log" \
+  FAKEBIN="$fakebin" just setup --check 2>&1)"
+status=$?
+set -e
+check "just setup runs the provisioning check" test "$status" -eq 0
+check "just setup forwards --check" contains "$output" "0 actions"
+
 # Running setup again is a no-op for installed tools.
 : > "$logs/curl.log"
 : > "$logs/sudo.log"
@@ -164,6 +181,7 @@ check "setup reports the opencode failure" contains "$output" "tool.opencode"
 check "setup reports the browse failure" contains "$output" "tool.browse"
 check "setup tries both installers" contains "$(cat "$logs/curl.log")" "opencode.ai/v2/install"
 check "setup tries the second installer too" contains "$(cat "$logs/curl.log")" "browse/install"
+check "setup reports installer failure details" contains "$output" "network down"
 
 # Check mode is read-only and reports every missing piece.
 check_workspace="$tmp/check-workspace"
@@ -195,5 +213,10 @@ check "setup check names the missing browse" contains "$output" "tool.browse"
 check "setup check writes no .env" test ! -e "$check_workspace/.env"
 check "setup check creates no home directories" test ! -d "$check_home/.local"
 check "setup check generates no MCP config" test ! -e "$check_workspace/opencode.jsonc"
+set +e
+node "$check_workspace/scripts/provision.mjs" "$check_workspace" --bogus >/dev/null 2>&1
+status=$?
+set -e
+check "setup check exits 2 on a broken invocation" test "$status" -eq 2
 
 report
