@@ -94,6 +94,7 @@ const EXCLUDED = new Map([
   ["tests/conformance.test.mjs", "conformance fixtures exercise the skills library, which is not shipped"],
   ["tests/dist.test.mjs", "tests maintainer payload tooling, which is not shipped"],
   ["tests/fixtures", "conformance fixtures exercise the skills library, which is not shipped"],
+  ["tests/issue-status.test.mjs", "tests maintainer issue tooling, which is not shipped"],
   ["tests/manage-skills.test.mjs", "tests the skills library, which is not shipped"],
   ["tests/release-decision.test.mjs", "tests maintainer release tooling, which is not shipped"],
   ["tools", "maintainer tooling (payload build, schemas, dev recipes)"],

@@ -50,7 +50,7 @@ library of skills it offers.
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues for `Th3Un1q3/agent-cockpit`, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues are tracked in GitHub Issues for `Th3Un1q3/agent-cockpit`, using the `gh` CLI. Use both triage labels and native issue statuses; before starting a ticket, claim it and set its status to `In progress` with `just issue-start <number>`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

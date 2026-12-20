@@ -12,7 +12,14 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
+- **Native issue statuses**: issues use GitHub's planning statuses, which are separate from triage labels: `Draft`, `Backlog`, `Todo`, `In progress`, `In review`, `Done`, `Not planned`, `Duplicate`. Set them with `just issue-status <number> "<status>"` (add `--duplicate-of <number>` for `Duplicate`) or the `start`/`finish` recipes below. These wrap the GraphQL `setIssueStatus` mutation because the pinned `gh` CLI has no status flag; do not create status-named labels.
+- **Issue lifecycle**:
+  - `Draft` / `Backlog`: not ready for work — unrefined, waiting on triage/info, or queued.
+  - `Todo`: specified and ready — use with `ready-for-agent` or `ready-for-human`.
+  - `In progress`: claimed and being implemented. Before starting any ticket, run `just issue-start <number>`: it assigns the issue to you, removes `ready-for-agent`, and sets `In progress`. This is the session's first write.
+  - `In review`: implementation complete and under code review or PR review; set with `just issue-status <number> "In review"`.
+  - `Done`, `Not planned`, `Duplicate`: closing statuses. Setting one closes the issue; post the explanation comment first. `just issue-finish <number>` sets `Done`; use `just issue-status <number> "Not planned"` or `just issue-status <number> "Duplicate" --duplicate-of <other>` for the other dispositions.
+- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then set the closing status (`just issue-finish <number>` for `Done`, or `just issue-status` for `Not planned` / `Duplicate`). Fall back to `gh issue close <number>` only when native statuses are unavailable. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
@@ -46,5 +53,5 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: see **Blocking** under Conventions.
 - **Frontier query**: list the map's open sub-issues with no assignee and no open blocker, in map order; the first wins. `gh api --paginate repos/{owner}/{repo}/issues/<map>/sub_issues --jq '.[] | select(.state == "open" and (.assignees | length) == 0 and .issue_dependencies_summary.blocked_by == 0) | "#\(.number) \(.title)"'`. Without sub-issues, read the children from the map's task list instead, and drop any with an assignee or an open issue in its `Blocked by` line.
-- **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then add a context pointer (gist + link) under the map's `## Decisions so far` heading.
+- **Claim**: `just issue-start <n>`, the session's first write.
+- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `just issue-finish <n>` (sets `Done` and closes the issue), then add a context pointer (gist + link) under the map's `## Decisions so far` heading.
