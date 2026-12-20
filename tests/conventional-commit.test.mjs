@@ -33,6 +33,7 @@ function gitConfig(root, key) {
 test("conventional-commit skill mirrors the root template assets", () => {
   assert.equal(read("skills/conventional-commit/policy.default.jsonc"), read("commit-policy.jsonc"));
   assert.equal(read("skills/conventional-commit/scripts/commit-check.mjs"), read("scripts/commit-check.mjs"));
+  assert.equal(read("skills/conventional-commit/scripts/jsonc.mjs"), read("scripts/jsonc.mjs"));
   assert.equal(read("skills/conventional-commit/hooks/commit-msg"), read(".githooks/commit-msg"));
 });
 
@@ -48,6 +49,7 @@ test("conventional-commit init configures a standalone repo without a justfile",
   assert.match(result.output, /conventional-commit init: ok/);
   assert.equal(existsSync(join(root, "commit-policy.jsonc")), true);
   assert.equal(existsSync(join(root, "scripts/commit-check.mjs")), true);
+  assert.equal(existsSync(join(root, "scripts/jsonc.mjs")), true);
   assert.equal(existsSync(join(root, ".githooks/commit-msg")), true);
   assert.equal(gitConfig(root, "core.hooksPath"), ".githooks");
   assert.ok((statSync(join(root, ".githooks/commit-msg")).mode & 0o111) !== 0);
@@ -77,12 +79,14 @@ test("conventional-commit init adds the just recipe and delegates the hook to it
   const result = runInit(root);
   assert.equal(result.status, 0, result.output);
   const justfile = readFileSync(join(root, "justfile"), "utf8");
+  assert.match(justfile, /^set positional-arguments$/m);
   assert.match(justfile, /^commit-check \*args:/m);
+  assert.match(justfile, /scripts\/commit-check\.mjs" "\$@"/);
   assert.equal(
     readFileSync(join(root, ".githooks/commit-msg"), "utf8"),
     read("skills/conventional-commit/hooks/commit-msg"),
   );
-  const good = ws.path("cc-skill-just-good.txt");
+  const good = ws.path("cc skill just good message.txt");
   writeFileSync(good, "fix: repair thing\n");
   const hook = ws.run(".githooks/commit-msg", [good], { cwd: root });
   assert.equal(hook.status, 0, hook.output);
@@ -121,6 +125,17 @@ test("conventional-commit init never overwrites existing files or conflicting ho
   assert.equal(legacy.status, 1);
   assert.match(legacy.output, /\.git\/hooks\/commit-msg already exists/);
   assert.equal(gitConfig(legacyRoot, "core.hooksPath"), "");
+
+  const globalRoot = makeGitRepo("cc-skill-global-hooks");
+  ws.run("git", ["config", "--global", "core.hooksPath", ".global-hooks"], { cwd: globalRoot });
+  try {
+    const inherited = runInit(globalRoot);
+    assert.equal(inherited.status, 1);
+    assert.match(inherited.output, /global\/system config/);
+    assert.equal(gitConfig(globalRoot, "core.hooksPath"), "");
+  } finally {
+    ws.run("git", ["config", "--global", "--unset", "core.hooksPath"], { cwd: globalRoot });
+  }
 });
 
 test("conventional-commit init validates existing checker and hook modes", () => {
@@ -130,6 +145,13 @@ test("conventional-commit init validates existing checker and hook modes", () =>
   const result = runInit(root);
   assert.equal(result.status, 1);
   assert.match(result.output, /syntax error/);
+
+  const staleRoot = makeGitRepo("cc-skill-stale-checker");
+  mkdirSync(join(staleRoot, "scripts"), { recursive: true });
+  writeFileSync(join(staleRoot, "scripts/commit-check.mjs"), "export const stale = true;\n");
+  const stale = runInit(staleRoot);
+  assert.equal(stale.status, 1);
+  assert.match(stale.output, /differs from the shipped version/);
 
   const noExecRoot = makeGitRepo("cc-skill-noexec");
   const first = runInit(noExecRoot);

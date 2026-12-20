@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createWorkspace, repoRoot } from "./harness.mjs";
-import { parseJsonc } from "../scripts/mcp-lib.mjs";
+import { parseJsonc } from "../scripts/jsonc.mjs";
 
 const ws = createWorkspace({ scaffold: false });
 const defaultPolicy = parseJsonc(readFileSync(join(repoRoot, "commit-policy.jsonc"), "utf8"));
@@ -104,6 +104,22 @@ test("commit-check accepts merge, revert, autosquash, and breaking footer forms"
   const malformed = runCheck(root, "--message-file", writeMessage("cc-bad-breaking.txt", "feat: add feature\n\nBREAKING CHANGE missing colon\n"));
   assert.equal(malformed.status, 1);
   assert.match(malformed.output, /breaking-change footer/);
+
+  const restricted = makeRepo("cc-exempt-revert-repo", { ...defaultPolicy, types: ["feat"] });
+  const revert = runCheck(restricted, "--message-file", writeMessage("cc-exempt-revert.txt", "revert: undo old thing\n"));
+  assert.equal(revert.status, 0, revert.output);
+});
+
+test("commit-check accepts JSONC comments and trailing commas in policy", () => {
+  const root = makeRepo("cc-jsonc-repo");
+  writePolicy(root, null, `{
+    // comments and trailing commas are allowed
+    "types": ["feat", "fix",],
+    "scopes": ["core",],
+    "failureMessage": "Fix it.",
+  }\n`);
+  const result = runCheck(root, "--message-file", writeMessage("cc-jsonc-msg.txt", "feat(core): works\n"));
+  assert.equal(result.status, 0, result.output);
 });
 
 test("commit-check range checks skip seed history and merge commits", () => {

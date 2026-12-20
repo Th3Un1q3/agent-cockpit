@@ -9,6 +9,7 @@ import {
   scrubbedEnv,
 } from "../skills/manage-skills/scripts/lib/skills-cli.mjs";
 import { parseJsonc as parseManageJsonc } from "../skills/manage-skills/scripts/lib/jsonc.mjs";
+import { parseJsonc as parseSharedJsonc } from "../scripts/jsonc.mjs";
 import { parseJsonc as parseOracleJsonc } from "./jsonc-cat.mjs";
 
 const fixtures = join(repoRoot, "tests/fixtures/conformance");
@@ -128,6 +129,7 @@ test("agent environment scrubbing conformance", () => {
 test("JSONC conformance fixtures", async (t) => {
   const parsers = [
     ["scripts/mcp-lib.mjs", parseMcpJsonc],
+    ["scripts/jsonc.mjs", parseSharedJsonc],
     ["skills/manage-skills/scripts/lib/jsonc.mjs", parseManageJsonc],
     ["tests/jsonc-cat.mjs", parseOracleJsonc],
   ];

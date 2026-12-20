@@ -22,11 +22,12 @@ const skillDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ASSETS = {
   policy: join(skillDir, "policy.default.jsonc"),
   checker: join(skillDir, "scripts", "commit-check.mjs"),
+  jsonc: join(skillDir, "scripts", "jsonc.mjs"),
   hookJust: join(skillDir, "hooks", "commit-msg"),
   hookDirect: join(skillDir, "hooks", "commit-msg-direct"),
 };
 const USAGE = "usage: init.mjs [--check] [--root <path>]\n";
-const JUST_RECIPE = '# Validate commit messages against commit-policy.jsonc.\ncommit-check *args:\n    @node "{{justfile_directory()}}/scripts/commit-check.mjs" {{args}}\n';
+const JUST_RECIPE = '# Validate commit messages against commit-policy.jsonc.\ncommit-check *args:\n    @node "{{justfile_directory()}}/scripts/commit-check.mjs" "$@"\n';
 
 class InitError extends Error {
   constructor(message, exitCode = 2) {
@@ -90,24 +91,27 @@ function ensurePolicy(root, check) {
   }
 }
 
-function ensureChecker(root, check) {
-  const target = join(root, "scripts", "commit-check.mjs");
+function ensureScript(root, relative, asset, check) {
+  const target = join(root, relative);
   if (!existsSync(target)) {
-    if (check) return { id: "scripts/commit-check.mjs", status: "action", detail: "missing; run init without --check" };
+    if (check) return { id: relative, status: "action", detail: "missing; run init without --check" };
     mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(ASSETS.checker, target);
+    copyFileSync(asset, target);
     chmodSync(target, 0o755);
-    return { id: "scripts/commit-check.mjs", status: "fixed", detail: "created" };
+    return { id: relative, status: "fixed", detail: "created" };
   }
   try {
-    statSync(target);
+    const current = readFileSync(target, "utf8");
     const syntax = spawnSync(process.execPath, ["--check", target], { encoding: "utf8", timeout: 20_000 });
     if (syntax.status !== 0) {
-      return { id: "scripts/commit-check.mjs", status: "action", detail: "existing checker has a syntax error; fix it manually" };
+      return { id: relative, status: "action", detail: "existing script has a syntax error; fix it manually" };
     }
-    return { id: "scripts/commit-check.mjs", status: "ok", detail: "present" };
+    if (current !== readFileSync(asset, "utf8")) {
+      return { id: relative, status: "action", detail: "existing script differs from the shipped version; merge it manually (never overwritten)" };
+    }
+    return { id: relative, status: "ok", detail: "present" };
   } catch (error) {
-    return { id: "scripts/commit-check.mjs", status: "action", detail: `unreadable: ${error.message}` };
+    return { id: relative, status: "action", detail: `unreadable: ${error.message}` };
   }
 }
 
@@ -152,16 +156,21 @@ function ensureRecipe(root, check) {
   } catch (error) {
     return { id: "justfile commit-check recipe", status: "action", detail: `unreadable: ${error.message}` };
   }
-  if (/^commit-check(?:\s[^\n]*)?:/m.test(text)) {
+  if (/^commit-check(?:\s[^\n]*)?:/m.test(text) && /^set positional-arguments\b/m.test(text)) {
     return { id: "justfile commit-check recipe", status: "ok", detail: "present" };
   }
   if (check) {
     return { id: "justfile commit-check recipe", status: "action", detail: "missing; run init without --check" };
   }
   let next = text;
+  if (!/^set positional-arguments\b/m.test(next)) {
+    if (next !== "" && !next.endsWith("\n")) next += "\n";
+    next += "set positional-arguments\n";
+  }
   if (next !== "" && !next.endsWith("\n")) next += "\n";
   if (next !== "" && !next.endsWith("\n\n")) next += "\n";
-  writeFileSync(justfile, `${next}${JUST_RECIPE}`);
+  if (!/^commit-check(?:\s[^\n]*)?:/m.test(next)) next += JUST_RECIPE;
+  writeFileSync(justfile, next);
   return { id: "justfile commit-check recipe", status: "fixed", detail: "appended" };
 }
 
@@ -178,6 +187,11 @@ function ensureHooksPath(root, check) {
   }
   if (current) {
     return { id, status: "action", detail: `core.hooksPath is "${current}"; expected "${expected}"; resolve the conflict manually` };
+  }
+  const effective = git(root, ["config", "--get", "core.hooksPath"]);
+  const inherited = effective.status === 0 ? effective.stdout.trim() : "";
+  if (inherited) {
+    return { id, status: "action", detail: `core.hooksPath is "${inherited}" from global/system config; expected "${expected}"; resolve the conflict manually` };
   }
   const hooksDirResult = git(root, ["rev-parse", "--git-path", "hooks"]);
   if (hooksDirResult.status === 0) {
@@ -206,7 +220,8 @@ function main() {
   const useJust = existsSync(join(root, "justfile"));
   const results = [
     ensurePolicy(root, check),
-    ensureChecker(root, check),
+    ensureScript(root, "scripts/commit-check.mjs", ASSETS.checker, check),
+    ensureScript(root, "scripts/jsonc.mjs", ASSETS.jsonc, check),
     ensureHook(root, useJust, check),
     ...(useJust ? [ensureRecipe(root, check)] : []),
     ensureHooksPath(root, check),

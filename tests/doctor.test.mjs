@@ -204,6 +204,14 @@ test("provision module direct interface", () => {
   assert.equal(missingHook.status, "action");
   assert.match(missingHook.detail, /missing/);
 
+  const globalHookWs = createWorkspace();
+  const globalHookEnv = globalHookWs.env({});
+  assert.equal(globalHookWs.run("git", ["init", "-q"], { cwd: globalHookWs.root }).ok, true);
+  globalHookWs.run("git", ["config", "--global", "core.hooksPath", ".global-hooks"], { cwd: globalHookWs.root });
+  const inheritedHook = checkGitHooks({ root: globalHookWs.root, env: globalHookEnv, repair: false });
+  assert.equal(inheritedHook.status, "action");
+  assert.match(inheritedHook.detail, /global\/system config/);
+
   const agentsCheck = checkAgentsBlock(ws.root, { repair: false });
   assert.equal(agentsCheck.status, "ok");
   const staleAgents = replaceManagedBlock(ws.read("AGENTS.md"), "\nstale\n");

@@ -7,11 +7,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseJsonc } from "./jsonc.mjs";
 
 const POLICY_FILE = "commit-policy.jsonc";
 const POLICY_KEYS = ["types", "scopes", "failureMessage"];
 const HEADER = /^([^()\s!:]+)(?:\(([^()\r\n]+)\))?(!)?: (.+)$/;
-const EXEMPT_HEADERS = [/^Merge /, /^Revert ".+"$/, /^(fixup|squash)! /];
+const EXEMPT_HEADERS = [/^Merge /, /^Revert ".+"$/, /^revert: /, /^(fixup|squash)! /];
 const BREAKING_FOOTER = /^(BREAKING CHANGE|BREAKING-CHANGE)\b/;
 const VALID_BREAKING_FOOTER = /^(BREAKING CHANGE|BREAKING-CHANGE): \S/;
 
@@ -26,80 +27,6 @@ class CheckError extends Error {
 
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function stripComments(text) {
-  let output = "";
-  let index = 0;
-  let inString = false;
-  while (index < text.length) {
-    const character = text[index];
-    const next = text[index + 1];
-    if (inString) {
-      output += character;
-      if (character === "\\") {
-        output += next ?? "";
-        index += 2;
-        continue;
-      }
-      if (character === '"') inString = false;
-      index += 1;
-      continue;
-    }
-    if (character === '"') {
-      inString = true;
-      output += character;
-      index += 1;
-      continue;
-    }
-    if (character === "/" && next === "/") {
-      while (index < text.length && text[index] !== "\n") index += 1;
-      continue;
-    }
-    if (character === "/" && next === "*") {
-      index += 2;
-      while (index < text.length && !(text[index] === "*" && text[index + 1] === "/")) index += 1;
-      index += 2;
-      continue;
-    }
-    output += character;
-    index += 1;
-  }
-  return output;
-}
-
-function stripTrailingCommas(text) {
-  let output = "";
-  let inString = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    if (inString) {
-      output += character;
-      if (character === "\\") {
-        output += text[index + 1] ?? "";
-        index += 1;
-      } else if (character === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (character === '"') {
-      inString = true;
-      output += character;
-      continue;
-    }
-    if (character === ",") {
-      let lookahead = index + 1;
-      while (lookahead < text.length && /\s/.test(text[lookahead])) lookahead += 1;
-      if (text[lookahead] === "}" || text[lookahead] === "]") continue;
-    }
-    output += character;
-  }
-  return output;
-}
-
-function parseJsonc(text) {
-  return JSON.parse(stripTrailingCommas(stripComments(text)));
 }
 
 export function validatePolicy(data, origin = POLICY_FILE) {
@@ -260,7 +187,6 @@ function main() {
   const { rootArg, messageFile, range } = parseArguments(process.argv.slice(2));
   const root = resolveRoot(rootArg);
   const policy = loadPolicy(root);
-
   if (messageFile) {
     const path = isAbsolute(messageFile) ? messageFile : resolve(root, messageFile);
     let message;

@@ -15,7 +15,7 @@ test:
 
 # Validate commit messages against commit-policy.jsonc; no args checks HEAD.
 commit-check *args:
-    @node "{{justfile_directory()}}/scripts/commit-check.mjs" {{args}}
+    @node "{{justfile_directory()}}/scripts/commit-check.mjs" "$@"
 
 # Verify the OpenCode MCP config matches mcp/servers.json and carries no credential.
 mcp-check:

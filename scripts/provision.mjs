@@ -533,6 +533,18 @@ export function checkGitHooks({ root, env, repair = false }) {
       detail: `core.hooksPath is "${current}"; expected "${expected}"; resolve the conflict manually`,
     };
   }
+  const effective = spawnSync(git, ["-C", root, "config", "--get", "core.hooksPath"], {
+    env,
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  const inherited = effective.status === 0 ? effective.stdout.trim() : "";
+  if (inherited) {
+    return {
+      status: "action",
+      detail: `core.hooksPath is "${inherited}" from global/system config; expected "${expected}"; resolve the conflict manually`,
+    };
+  }
 
   const hooksDirResult = spawnSync(git, ["-C", root, "rev-parse", "--git-path", "hooks"], {
     env,

@@ -50,6 +50,7 @@ const SHIPPED = new Map([
   ["scripts/agents-block.mjs", {}],
   ["scripts/commit-check.mjs", {}],
   ["scripts/doctor.mjs", {}],
+  ["scripts/jsonc.mjs", {}],
   ["scripts/grill-yes.sh", {}],
   ["scripts/mcp-check-lib.mjs", {}],
   ["scripts/mcp-check.mjs", {}],
