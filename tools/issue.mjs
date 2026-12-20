@@ -114,9 +114,15 @@ const STATUS = {
   inProgress: "In progress",
   done: "Done",
 };
+const CLOSED_STATUSES = new Set(["done", "not planned", "duplicate"]);
 
 function sameStatus(issue, target) {
   return (issue.status?.name ?? "").toLowerCase() === target.name.toLowerCase();
+}
+
+function stateMatches(issue, target) {
+  const issueClosed = String(issue.state ?? "").toUpperCase() === "CLOSED";
+  return CLOSED_STATUSES.has(target.name.toLowerCase()) === issueClosed;
 }
 
 function report(issueBefore, issueAfter) {
@@ -176,7 +182,7 @@ function main() {
     const isDuplicate = target.name.toLowerCase() === STATUS.duplicate.toLowerCase();
     if (isDuplicate && !duplicateOf) throw new IssueError('status "Duplicate" requires --duplicate-of <number>', 2);
     if (!isDuplicate && duplicateOf) throw new IssueError('--duplicate-of is only valid with status "Duplicate"', 2);
-    if (sameStatus(issue, target)) {
+    if (sameStatus(issue, target) && !isDuplicate && stateMatches(issue, target)) {
       process.stdout.write(`issue #${issue.number}: unchanged (${issue.status.name})\n`);
       return;
     }
@@ -198,7 +204,7 @@ function main() {
       "issue", "edit", String(number), "--repo", `${repo.owner}/${repo.name}`, "--add-assignee", "@me",
       ...(labels.includes("ready-for-agent") ? ["--remove-label", "ready-for-agent"] : []),
     ]);
-    if (sameStatus(issue, target)) {
+    if (sameStatus(issue, target) && stateMatches(issue, target)) {
       process.stdout.write(`issue #${number}: already ${target.name}\n`);
       return;
     }
@@ -207,7 +213,7 @@ function main() {
   }
 
   const target = findStatus(statuses, STATUS.done);
-  if (sameStatus(issue, target)) {
+  if (sameStatus(issue, target) && stateMatches(issue, target)) {
     process.stdout.write(`issue #${number}: already ${target.name}\n`);
     return;
   }

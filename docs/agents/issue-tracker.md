@@ -13,12 +13,20 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Native issue statuses**: issues use GitHub's planning statuses, which are separate from triage labels: `Draft`, `Backlog`, `Todo`, `In progress`, `In review`, `Done`, `Not planned`, `Duplicate`. Set them with `just issue-status <number> "<status>"` (add `--duplicate-of <number>` for `Duplicate`) or the `just issue-start` / `just issue-finish` recipes. These wrap the GraphQL `setIssueStatus` mutation because the pinned `gh` CLI has no status flag; do not create status-named labels.
-- **Issue lifecycle**:
-  - `Draft` / `Backlog`: not ready for work — unrefined, waiting on triage/info, or queued.
-  - `Todo`: specified and ready — use with `ready-for-agent` or `ready-for-human`.
-  - `In progress`: claimed and being implemented. Before starting any ticket, run `just issue-start <number>`: it assigns the issue to you, removes `ready-for-agent`, and sets `In progress`. This is the session's first write.
-  - `In review`: implementation complete and under code review or PR review; set with `just issue-status <number> "In review"`.
-  - `Done`, `Not planned`, `Duplicate`: closing statuses. Setting one closes the issue; post the explanation comment first. `just issue-finish <number>` sets `Done`; use `just issue-status <number> "Not planned"` or `just issue-status <number> "Duplicate" --duplicate-of <other>` for the other dispositions.
+- **Issue lifecycle**: triage labels and native statuses move together while staying distinct concepts:
+
+  | Triage label / moment | Native status |
+  | --- | --- |
+  | unrefined idea before filing | `Draft` |
+  | `needs-triage` or `needs-info` | `Backlog` |
+  | `ready-for-agent` or `ready-for-human` | `Todo` |
+  | claimed and being implemented (`ready-for-agent` removed) | `In progress` |
+  | implementation complete, under code review or PR review | `In review` |
+  | `wontfix` | `Not planned` |
+  | duplicate issue | `Duplicate` |
+  | completed | `Done` |
+
+  Before starting any ticket, run `just issue-start <number>`: it assigns the issue to you, removes `ready-for-agent`, and sets `In progress`. This is the session's first write. Use `just issue-start` only when you actually have a ticket reference; spec-only runs without a ticket have nothing to claim. Move to `In review` with `just issue-status <number> "In review"` when implementation is ready for review. `Done`, `Not planned`, and `Duplicate` are closing statuses: setting one closes the issue, so post the explanation comment first. `just issue-finish <number>` sets `Done`; use `just issue-status <number> "Not planned"` or `just issue-status <number> "Duplicate" --duplicate-of <other>` for the other dispositions.
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then set the closing status (`just issue-finish <number>` for `Done`, or `just issue-status` for `Not planned` / `Duplicate`). Fall back to `gh issue close <number>` only when native statuses are unavailable. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.

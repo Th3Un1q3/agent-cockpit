@@ -197,14 +197,29 @@ test("issue finish sets Done and reports the closed state", () => {
   assert.ok(mutation.includes("statusId=S_DONE"));
 });
 
-test("issue finish is a no-op when already Done", () => {
+test("issue finish is a no-op when already closed Done", () => {
   const data = fixture({
-    issue: { ...fixture().issue, status: { id: "S_DONE", name: "Done" }, labels: { nodes: [] } },
+    issue: {
+      ...fixture().issue,
+      status: { id: "S_DONE", name: "Done" },
+      state: "CLOSED",
+      labels: { nodes: [] },
+    },
   });
   const run = runIssue(makeWorkspace(), ["finish", "21", "--repo", "acme/repo"], { data });
   assert.equal(run.status, 0, run.output);
   assert.match(run.output, /issue #21: already Done/);
   assert.equal(mutationCall(run), undefined);
+});
+
+test("issue finish closes an open issue whose status already reads Done", () => {
+  const data = fixture({
+    issue: { ...fixture().issue, status: { id: "S_DONE", name: "Done" }, labels: { nodes: [] } },
+  });
+  const run = runIssue(makeWorkspace(), ["finish", "21", "--repo", "acme/repo"], { data });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /issue #21: Done -> Done \(closed\)/);
+  assert.ok(mutationCall(run));
 });
 
 test("issue status unchanged is a no-op", () => {
@@ -229,6 +244,27 @@ test("issue status handles Duplicate with --duplicate-of", () => {
   assert.ok(mutation);
   assert.ok(mutation.includes("duplicateIssueId=I_99"));
   assert.ok(mutation.includes("statusId=S_DUPLICATE"));
+});
+
+test("issue status re-applies Duplicate to validate and link the duplicate issue", () => {
+  const data = fixture({
+    issue: {
+      ...fixture().issue,
+      status: { id: "S_DUPLICATE", name: "Duplicate" },
+      state: "CLOSED",
+      labels: { nodes: [] },
+    },
+  });
+  const run = runIssue(makeWorkspace(), [
+    "status", "21", "Duplicate", "--duplicate-of", "99", "--repo", "acme/repo",
+  ], { data });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /issue #21: Duplicate -> Duplicate \(closed\)/);
+  const duplicateQuery = run.calls.find((args) => args.some((arg) => arg.includes("issue(number: $number)")));
+  assert.ok(duplicateQuery);
+  const mutation = mutationCall(run);
+  assert.ok(mutation);
+  assert.ok(mutation.includes("duplicateIssueId=I_99"));
 });
 
 test("issue validates command input and reports gh failures", () => {

@@ -12,6 +12,6 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
-These triage roles are labels, not native issue statuses. Statuses track the work lifecycle separately; see `docs/agents/issue-tracker.md` for the status vocabulary and transitions.
+These triage roles are labels, not native issue statuses. Statuses track the work lifecycle separately: `needs-triage` / `needs-info` pair with `Backlog`, `ready-for-agent` / `ready-for-human` with `Todo`, and `wontfix` with `Not planned`. See `docs/agents/issue-tracker.md` for the full vocabulary and transitions.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
