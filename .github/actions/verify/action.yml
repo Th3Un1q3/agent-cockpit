@@ -1,12 +1,13 @@
 name: Verify
 description: >-
-  Toolchain plus the repository verification harness shared by verify,
-  release and publish workflows. The release-decision tests are opt-in so
-  the manual tag-publish path keeps exactly its original gate.
+  Repository verification shared by verify, release and publish workflows.
+  Runs on Node 26 inside the repository's own devcontainer. The
+  release-decision tests are opt-in so the manual tag-publish path keeps
+  exactly its original gate.
 
 inputs:
   include_decision_tests:
-    description: "Also run tools/release-decision.test.sh"
+    description: "Also run tools/release-decision.test.sh inside the devcontainer"
     required: false
     default: "false"
 
@@ -15,18 +16,38 @@ runs:
   steps:
     - uses: actions/setup-node@v4
       with:
-        node-version: "22"
-    - uses: extractions/setup-just@v4
-      with:
-        just-version: "1.42"
-    - name: Verify
+        node-version: "26"
+    - name: Install the Dev Containers CLI
       shell: bash
+      run: npm install -g @devcontainers/cli@0.92.0
+    - name: Start the devcontainer
+      shell: bash
+      env:
+        # Presence is what doctor verifies; this is not a real Context7 key.
+        CONTEXT7_API_KEY: ci-placeholder
+        GH_TOKEN: ${{ github.token }}
       run: |
-        just dist-check
-        just config-check
-        bash tests/run.sh
-        bash tools/dist.test.sh
+        devcontainer up --workspace-folder "$GITHUB_WORKSPACE" \
+          --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
+          --remote-env GH_TOKEN="$GH_TOKEN"
+    - name: Verify inside the devcontainer
+      shell: bash
+      env:
+        CONTEXT7_API_KEY: ci-placeholder
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+          --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
+          --remote-env GH_TOKEN="$GH_TOKEN" \
+          bash -lc 'just dist-check && just config-check && just test && bash tools/dist.test.sh'
     - name: Release decision tests
       if: ${{ inputs.include_decision_tests == 'true' }}
       shell: bash
-      run: bash tools/release-decision.test.sh
+      env:
+        CONTEXT7_API_KEY: ci-placeholder
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+          --remote-env CONTEXT7_API_KEY="$CONTEXT7_API_KEY" \
+          --remote-env GH_TOKEN="$GH_TOKEN" \
+          bash -lc 'bash tools/release-decision.test.sh'

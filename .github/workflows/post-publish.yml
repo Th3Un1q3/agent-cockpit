@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26"
       - name: Install the Dev Containers CLI
         run: npm install -g @devcontainers/cli@0.92.0
       - name: Resolve the template version to test
