@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createWorkspace, repoRoot } from "./harness.mjs";
 import { parseJsonc as parseMcpJsonc } from "../scripts/mcp-lib.mjs";
@@ -122,6 +122,31 @@ test("agent environment scrubbing conformance", () => {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
+    }
+  }
+});
+
+test("authored skill entrypoints resolve and reference every sibling reference file", () => {
+  const skillsRoot = join(repoRoot, "skills");
+  const skills = readdirSync(skillsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(skillsRoot, entry.name, "SKILL.md")));
+  assert.ok(skills.length > 0, "expected the authored skills library");
+  for (const skill of skills) {
+    const dir = join(skillsRoot, skill.name);
+    const entrypoint = readFileSync(join(dir, "SKILL.md"), "utf8");
+    const targets = [...entrypoint.matchAll(/\]\((references\/[^)#\s]+)(?:#[^)]*)?\)/g)]
+      .map((match) => match[1]);
+    for (const target of targets) {
+      assert.ok(existsSync(join(dir, target)), `${skill.name}/SKILL.md links to missing ${target}`);
+    }
+    const refsDir = join(dir, "references");
+    if (!existsSync(refsDir)) continue;
+    const files = readdirSync(refsDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+      .map((entry) => `references/${entry.name}`)
+      .sort();
+    for (const file of files) {
+      assert.ok(targets.includes(file), `${skill.name}/${file} is not reachable from SKILL.md`);
     }
   }
 });

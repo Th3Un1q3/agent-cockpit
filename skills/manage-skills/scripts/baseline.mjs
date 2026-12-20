@@ -2,7 +2,7 @@
 // Capture pre-existing local edits to lock-tracked installed skills as
 // patches, appending them to the patch registry.
 
-import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ManageError, usage } from "./lib/errors.mjs";
 import { deriveOwnership } from "./lib/derive.mjs";
@@ -12,7 +12,7 @@ import {
   savePatchRegistry, slugifyReason,
 } from "./lib/patches.mjs";
 import { loadPolicy } from "./lib/policy.mjs";
-import { dirtyPaths, managedPathsFor, porcelainLinePaths, resolveRoot, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
+import { dirtyPaths, managedPathsFor, porcelainLinePaths, removeEmptyDir, resolveRoot, skillDirOf, takeRootFlag } from "./lib/repo.mjs";
 
 const DEFAULT_REASON = "pre-existing local changes (baseline)";
 
@@ -158,9 +158,7 @@ function main() {
       for (const item of changed) rmSync(patchAbsPath(loaded, item.file), { force: true });
       if (registryExisted) writeFileSync(loaded.patchRegistryPath, registryRaw);
       else rmSync(loaded.patchRegistryPath, { force: true });
-      for (const dir of createdDirs.sort((a, b) => b.length - a.length)) {
-        try { rmdirSync(dir); } catch { /* not empty or already removed */ }
-      }
+      for (const dir of createdDirs.sort((a, b) => b.length - a.length)) removeEmptyDir(dir);
       throw error;
     }
   }

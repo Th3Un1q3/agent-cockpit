@@ -54,7 +54,7 @@ export function validatePolicy(policy, where, { partial = false } = {}) {
     }
     if (policy.audit.exclude !== undefined) {
       if (!Array.isArray(policy.audit.exclude) || policy.audit.exclude.some((e) => typeof e !== "string" || !EXCLUDE_PATTERN.test(e))) {
-        throw new ManageError(`${where}: "audit.exclude" entries must look like "owner/repo" or "owner/repo@skill"`, 2);
+        throw new ManageError(`${where}: "audit.exclude" entries must look like "owner/repo", "owner/repo@skill", or "owner/repo@*"`, 2);
       }
     }
   }

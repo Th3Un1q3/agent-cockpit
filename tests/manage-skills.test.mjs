@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { createWorkspace, repoRoot } from "./harness.mjs";
+import { rollbackNewPaths } from "../skills/manage-skills/scripts/lib/repo.mjs";
 
 const ws = createWorkspace({ scaffold: false });
 const skillScripts = join(repoRoot, "skills/manage-skills/scripts");
@@ -1220,4 +1221,34 @@ test("baseline rejects staged renames from out-of-scope skills into a selected s
   assert.equal(out.status, 1);
   assertContains(out.output, "beta-skill");
   assert.ok(!existsSync(join(root, ".skills/patches/alpha-skill")));
+});
+
+test("rollbackNewPaths removes untracked and ignored files created inside managed paths", () => {
+  const root = makeRepo("rollback-unit-repo");
+  writeText(join(root, ".gitignore"), "ignored.log\nignored-patch.tmp\n");
+  writeText(join(root, ".agents/skills/existing/SKILL.md"), "tracked\n");
+  writeText(join(root, "skills-lock.json"), "{}\n");
+  writeText(join(root, ".skills/patches/registry.json"), '{"version":1,"patches":{}}\n');
+  commitAll(root);
+
+  writeText(join(root, ".agents/skills/existing/SKILL.md"), "changed\n");
+  writeText(join(root, ".agents/skills/existing/added.md"), "added\n");
+  writeText(join(root, ".agents/skills/existing/ignored.log"), "ignored\n");
+  writeText(join(root, ".agents/skills/new-skill/SKILL.md"), "new\n");
+  writeText(join(root, ".skills/patches/new-skill/01-new.patch"), "diff\n");
+  writeText(join(root, ".skills/patches/ignored-patch.tmp"), "ignored\n");
+  writeText(join(root, "notes.txt"), "unrelated\n");
+  writeText(join(root, "ignored.log"), "unrelated ignored\n");
+
+  rollbackNewPaths(root, [".agents/skills", "skills-lock.json", ".skills/patches"], []);
+
+  assert.equal(readFileSync(join(root, ".agents/skills/existing/SKILL.md"), "utf8"), "tracked\n");
+  assert.ok(!existsSync(join(root, ".agents/skills/existing/added.md")));
+  assert.ok(!existsSync(join(root, ".agents/skills/existing/ignored.log")));
+  assert.ok(!existsSync(join(root, ".agents/skills/new-skill")));
+  assert.ok(!existsSync(join(root, ".skills/patches/new-skill")));
+  assert.ok(!existsSync(join(root, ".skills/patches/ignored-patch.tmp")));
+  assert.equal(readFileSync(join(root, "notes.txt"), "utf8"), "unrelated\n");
+  assert.equal(readFileSync(join(root, "ignored.log"), "utf8"), "unrelated ignored\n");
+  assert.equal(git(root, ["status", "--porcelain", "--", ".agents/skills", "skills-lock.json", ".skills/patches"]).stdout, "");
 });

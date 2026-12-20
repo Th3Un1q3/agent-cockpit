@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ManageError, usage } from "./errors.mjs";
 
@@ -86,8 +86,40 @@ export function assertCleanManaged(root, relPaths, context) {
   }
 }
 
+function untrackedFiles(root, relPaths) {
+  if (relPaths.length === 0) return [];
+  const result = runGit(root, ["ls-files", "--others", "-z", "--", ...relPaths], { check: false });
+  if (result.status !== 0) {
+    throw new Error(`cannot read untracked files: ${(result.stderr || result.stdout || "").trim()}`);
+  }
+  return result.stdout.split("\0").filter(Boolean);
+}
+
+export function removeEmptyDir(dir) {
+  try {
+    rmdirSync(dir);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pruneEmptyParents(root, absPath) {
+  const rootAbs = resolve(root);
+  let dir = dirname(absPath);
+  while (dir !== rootAbs && dir.startsWith(`${rootAbs}${sep}`)) {
+    if (!removeEmptyDir(dir)) break;
+    dir = dirname(dir);
+  }
+}
+
 export function rollbackNewPaths(root, relPaths, removePaths = []) {
+  const untracked = untrackedFiles(root, relPaths).map((rel) => resolve(root, rel));
   rollbackToHead(root, relPaths, removePaths.filter((rel) => !isTrackedInHead(root, rel)));
+  for (const abs of untracked) {
+    rmSync(abs, { force: true });
+    pruneEmptyParents(root, abs);
+  }
 }
 
 export function managedPathsFor(loaded) {

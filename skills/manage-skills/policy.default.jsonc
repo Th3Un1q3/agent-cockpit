@@ -5,14 +5,16 @@
   "patchDir": ".skills/patches",
 
   // Audit gate. Findings at or above maxSeverity reject, as do warn/fail
-  // statuses and any positive alert count, whatever the severity. medium is
-  // the default threshold: medium, high, and critical findings are refused.
+  // statuses and any positive alert count, whatever the severity. Valid
+  // severities are safe, low, medium, high, and critical. medium is the
+  // default threshold: medium, high, and critical findings are refused.
   // Set maxSeverity to "critical" to tolerate medium/high risk findings
   // that carry no warn/fail status and no alerts.
   // onUnknown decides what happens when no verdict can be obtained (offline,
   // private, or unaudited source): "reject" is the safe default; choose
-  // "allow" only deliberately. exclude takes "owner/repo" or
-  // "owner/repo@skill" entries and records deliberate exceptions.
+  // "allow" only deliberately. exclude takes "owner/repo",
+  // "owner/repo@skill", or "owner/repo@*" entries and records deliberate
+  // exceptions.
   "audit": {
     "maxSeverity": "medium",
     "onUnknown": "reject",
