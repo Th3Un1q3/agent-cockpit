@@ -42,6 +42,7 @@ const SHIPPED = new Map([
   [".devcontainer/gitconfig", {}],
   [".opencode/commands/check.md", {}],
   [".opencode/commands/doctor.md", {}],
+  [".opencode/commands/grill-yes.md", {}],
   [".opencode/commands/skills.md", {}],
   ["mcp/servers.json", {}],
   ["scripts/agents-block.mjs", {}],
