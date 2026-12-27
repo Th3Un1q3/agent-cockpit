@@ -93,6 +93,7 @@ const EXCLUDED = new Map([
   ["README.md", "documentation"],
   ["catalog.md", "documentation (skill catalogue)"],
   ["docs", "documentation"],
+  ["GLOSSARY.md", "documentation (this repository's writing glossary)"],
   ["skills", "skills library (never shipped)"],
   ["skills-lock.json", "provenance for this repository's installed third-party skills"],
   ["skills-policy.jsonc", "policy for this repository's installed third-party skills"],
@@ -104,6 +105,7 @@ const EXCLUDED = new Map([
   ["tests/issue-status.test.mjs", "tests maintainer issue tooling, which is not shipped"],
   ["tests/manage-skills.test.mjs", "tests the skills library, which is not shipped"],
   ["tests/release-decision.test.mjs", "tests maintainer release tooling, which is not shipped"],
+  ["tests/writing-renderer.test.mjs", "tests the skills library, which is not shipped"],
   ["tools", "maintainer tooling (payload build, schemas, dev recipes)"],
 ]);
 

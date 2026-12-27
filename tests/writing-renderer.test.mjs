@@ -1,0 +1,211 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createWorkspace } from "./harness.mjs";
+
+const DUPLICATE_QUOTE = "Use the frobnicate tool carefully.";
+
+function writeFixture(ws) {
+  const extraSentences = Array.from(
+    { length: 12 },
+    (_, i) => `Background sentence number ${i + 1} supports the setup.`,
+  );
+  ws.write(
+    "guide-x.md",
+    [
+      "# Guide X",
+      "",
+      DUPLICATE_QUOTE,
+      "",
+      "1. First do the setup step.",
+      "",
+      "2. Second run the frobnicate command.",
+      "",
+      "3. Third verify the output carefully.",
+      "",
+      ...extraSentences,
+      "",
+    ].join("\n"),
+  );
+  ws.write("guide-x.writing/brief.md", "# Brief\n\n## Pass stack\n\n1. core\n2. `unslop` (builtin)\n");
+  ws.write(
+    "guide-x.writing/critique.md",
+    [
+      "# Critique",
+      "",
+      "## C-101",
+      "- guardian: Message",
+      "- pass: core",
+      "- severity: P1",
+      "- dimension: grounding",
+      "- status: open",
+      "- anchor-file: guide-x.md",
+      "- anchor-heading: Guide X",
+      `- anchor-quote: ${JSON.stringify(DUPLICATE_QUOTE)}`,
+      "",
+      "### Evidence",
+      "The term is used before it is grounded.",
+      "",
+      "### A-101 for C-101",
+      "- kind: rewrite",
+      "- status: offered",
+      "- tradeoff: longer, clearer",
+      "",
+      "> Frobnicate, the small build tool, should be used carefully.",
+      "",
+      "## C-201",
+      "- guardian: Unslop",
+      "- pass: unslop",
+      "- severity: P2",
+      "- dimension: slop",
+      "- status: open",
+      "- anchor-file: guide-x.md",
+      "- anchor-heading: Guide X",
+      `- anchor-quote: ${JSON.stringify(DUPLICATE_QUOTE)}`,
+      "",
+      "### Evidence",
+      "Same sentence, second guardian's perspective.",
+      "",
+      "## C-301",
+      "- guardian: Message",
+      "- pass: core",
+      "- severity: P2",
+      "- dimension: clarity",
+      "- status: open",
+      "- anchor-file: guide-x.md",
+      "- anchor-heading: Guide X",
+      '- anchor-quote: "Second run the frobnicate command."',
+      "",
+      "### Evidence",
+      "List item needs a subject.",
+      "",
+      "### A-901",
+      "- kind: rewrite",
+      "- status: offered",
+      "- tradeoff: standalone focus suggestion",
+      "- focus: list wording",
+      '- anchor-quote: "Second run the frobnicate command."',
+      "",
+      "> Run the frobnicate command second.",
+      "",
+      ...extraSentences.flatMap((sentence, i) => [
+        `## C-4${String(i).padStart(2, "0")}`,
+        "- guardian: Message",
+        "- pass: core",
+        "- severity: P3",
+        "- dimension: clarity",
+        "- status: open",
+        "- anchor-file: guide-x.md",
+        "- anchor-heading: Guide X",
+        `- anchor-quote: ${JSON.stringify(sentence)}`,
+        "",
+        "### Evidence",
+        "Generated realistic-scale comment.",
+        "",
+      ]),
+    ].join("\n"),
+  );
+  ws.write("guide-x.writing/trace.md", "# Trace\n");
+  ws.write("guide-x.writing/versions/v001.md", "# Guide X\n\nOld text.\n");
+  ws.write(
+    "guide-x.writing/versions/v002.md",
+    `# Guide X\n\n${DUPLICATE_QUOTE}\n\n1. First do the setup step.\n`,
+  );
+}
+
+function render(ws) {
+  return ws.runScript("skills/writing/scripts/render-review.mjs", [
+    "render",
+    "--piece",
+    ws.path("guide-x.md"),
+    "--bundle",
+    ws.path("guide-x.writing"),
+  ]);
+}
+
+test("writing renderer keeps one ordered list and never renders empty anchor marks", () => {
+  const ws = createWorkspace({ scaffold: false });
+  writeFixture(ws);
+
+  const result = render(ws);
+  assert.equal(result.status, 0, result.output);
+  const html = ws.read("guide-x.writing/review.html");
+
+  assert.equal((html.match(/<ol>/g) ?? []).length, 1, "loose ordered list must stay one <ol>");
+  assert.doesNotMatch(html, /<mark[^>]*>\s*<\/mark>/, "no empty anchor marks");
+  assert.match(html, /<mark[^>]*data-comment="[^"]*C-101[^"]*"[^>]*>[^<]+/, "C-101 mark has text");
+  assert.match(html, /<mark[^>]*data-comment="[^"]*C-201[^"]*"[^>]*>[^<]+/, "C-201 mark has text");
+});
+
+test("writing renderer places collapsed inline threads with one-click actions and suggestion diffs", () => {
+  const ws = createWorkspace({ scaffold: false });
+  writeFixture(ws);
+
+  const result = render(ws);
+  assert.equal(result.status, 0, result.output);
+  const html = ws.read("guide-x.writing/review.html");
+
+  const pieceEnd = html.indexOf("</article>");
+  const threadAt = html.indexOf('data-thread-for="C-101"');
+  assert.ok(threadAt >= 0, "thread for C-101 exists");
+  assert.ok(threadAt < pieceEnd, "threads sit in the document flow, not a sidebar");
+  assert.doesNotMatch(html, /<aside/, "no sidebar panel");
+  assert.match(html, /class="thread-body" hidden/, "threads start collapsed");
+  assert.match(html, /<button[^>]*data-action="accept-suggestion"[^>]*>Accept suggestion<\/button>/);
+  assert.match(html, /<button[^>]*data-action="decline"[^>]*>Decline<\/button>/);
+  assert.match(html, /<button[^>]*data-action="pin"[^>]*>Pin<\/button>/);
+  assert.match(html, /class="diff-del"/);
+  assert.match(html, /class="diff-add"[^>]*>\+Frobnicate, the small build tool/);
+  assert.match(html, /id="thread-c-201"[\s\S]*?<button[^>]*>Accept suggestion<\/button>/, "Accept exists even without an Alternative");
+  assert.match(html, /data-thread-for="A-901"/, "standalone Focus Alternative renders");
+  assert.match(html, /\+Run the frobnicate command second\./);
+  assert.equal((html.match(/<section class="thread /g) ?? []).length, 16, "15 comments + 1 standalone thread at realistic scale");
+});
+
+test("writing renderer selection bridge exports pass requests and selection comments into the trace", () => {
+  const ws = createWorkspace({ scaffold: false });
+  writeFixture(ws);
+
+  const result = render(ws);
+  assert.equal(result.status, 0, result.output);
+  const html = ws.read("guide-x.writing/review.html");
+  assert.match(html, /data-pass-request="unslop"/, "Pass request button for a text selection");
+  assert.match(html, /id="selection-quote"/);
+  assert.match(html, /id="selection-comment-text"/);
+  assert.match(html, /selectionchange/, "selection tracking is wired");
+  assert.match(html, /passRequests/, "export carries pass requests");
+
+  ws.write("reactions-export.json", JSON.stringify({
+    schemaVersion: 1,
+    piece: "guide-x.md",
+    reactions: [
+      { target: "C-101", decision: "accept", alternativeId: "A-101", pin: true, reason: "ground terms first", comment: "", suggestion: "" },
+    ],
+    passRequests: [
+      { pass: "unslop", quote: DUPLICATE_QUOTE, heading: "Guide X" },
+    ],
+    selectionComments: [
+      { quote: DUPLICATE_QUOTE, heading: "Guide X", comment: "tighten this opening" },
+    ],
+  }));
+
+  const args = [
+    "import",
+    "--bundle",
+    ws.path("guide-x.writing"),
+    "--file",
+    ws.path("reactions-export.json"),
+  ];
+  const first = ws.runScript("skills/writing/scripts/render-review.mjs", args);
+  assert.equal(first.status, 0, first.output);
+  assert.match(first.output, /imported 3 reaction\(s\)/);
+  const trace = ws.read("guide-x.writing/trace.md");
+  assert.match(trace, /- type: pass-request\n- pass: unslop/);
+  assert.match(trace, /- type: selection-comment/);
+  assert.match(trace, /- pin: true/);
+  assert.match(trace, /tighten this opening/);
+
+  const second = ws.runScript("skills/writing/scripts/render-review.mjs", args);
+  assert.equal(second.status, 0, second.output);
+  assert.match(second.output, /0 imported, all duplicates/);
+  assert.equal((ws.read("guide-x.writing/trace.md").match(/pass-request/g) ?? []).length, 1);
+});

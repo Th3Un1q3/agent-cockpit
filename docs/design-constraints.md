@@ -30,8 +30,11 @@ These were decided deliberately; changing one is a new conversation.
    `OPENCODE_VERSION` is set.
 7. `AGENTS.md` ships with a static, idempotent, marker-delimited block. No
    dynamic generation.
-8. No `knowledge/`, no `GLOSSARY.md`, no Linear MCP. The template is the
-   harness, not a project.
+8. No `knowledge/`, no shipped `GLOSSARY.md`, no Linear MCP. The template is
+   the harness, not a project. This repository itself may carry a root
+   `GLOSSARY.md` for its authored skills' domain language (e.g. `writing`),
+   explicitly excluded from the payload in `tools/dist.mjs`; consuming
+   projects create their own lazily.
 9. `opencode.jsonc` registers `"skills": ["./skills"]` so this repository's
    authored library is discoverable here. Installed skills need no entry:
    `manage-skills` installs into `.agents/skills/`, which OpenCode scans by
