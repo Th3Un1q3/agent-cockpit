@@ -35,8 +35,9 @@ node <skill-dir>/scripts/render-review.mjs import \
   output HTML. Hard-errors (exit 2, nothing written) on duplicate IDs or
   malformed/missing required fields; stale anchors are warnings, not
   failures. `--check` validates and reports orphans without writing.
-- `serve` — the same page over loopback HTTP (Node built-ins only, ephemeral
-  port by default, `127.0.0.1` bind). The page is regenerated per request
+- `serve` — the same page over loopback HTTP (Node built-ins only, fixed
+  port 8765 by default, `127.0.0.1` bind; the agent starts it in the
+  background and owns its lifecycle — see SKILL.md step 6). The page is regenerated per request
   from disk; a per-run token is embedded only in the served copy. Routes:
   `GET /` the page, `GET /healthz`, `POST /reactions` (token + JSON →
   the same fingerprinted import, autosaved by the page on every action),
@@ -44,9 +45,10 @@ node <skill-dir>/scripts/render-review.mjs import \
   replacement to its anchored span in the Piece and traces it; idempotent
   per Alternative), `POST /complete-round` (imports the payload, applies
   every accepted suggestion not yet applied, snapshots the Piece to
-  `versions/vNNN-complete-round.md`, and traces the completion). Stop with
-  Ctrl-C. In a devcontainer the printed port must be forwarded for the host
-  browser (auto-forward usually surfaces it; the Ports view is the fallback).
+  `versions/vNNN-complete-round.md`, and traces the completion). The agent
+  stops it at final sign-off. Port 8765 ships in this template's
+  `forwardPorts`, so the host browser reaches it directly; elsewhere,
+  auto-forward or the Ports view provides the forward.
 - `import` — appends the browser-exported entries to `trace.md` as new
   Reactions, Pass requests, and selection comments, each with a content
   fingerprint. It rewrites nothing else — status transitions *are* the new

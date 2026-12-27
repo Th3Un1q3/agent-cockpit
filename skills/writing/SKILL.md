@@ -103,9 +103,16 @@ constraints, preserve-list, resolved paths, and any Pin a Brief names.
    own accepted/modified Comments (*correctly / partially / misapplied /
    worse*). Misapplied reopens the same Comment; a new issue is a new Comment.
    Completion: a verdict is recorded per accepted/modified Comment.
-6. **Serve and review** — serve the page (below), then open it in a browser
-   and visually check it at the Piece's real comment count before presenting
-   it; a structural `--check` alone never completes this step. The cycle is
+6. **Serve and review** — you (the Editor) start the server yourself in a
+   background shell on the fixed port 8765, verify `/healthz`, then open
+   the page in a browser and visually check it at the Piece's real comment
+   count before presenting its `http://localhost:8765/` URL; a structural
+   `--check` alone never completes this step. The human never starts,
+   forwards, or troubleshoots the server. Keep it running across Rounds
+   (each request regenerates from disk; restart it only if health fails,
+   and stop it at final sign-off). If 8765 is busy serving another Piece,
+   stop that server only when its Round is done, otherwise serve this one
+   on an explicit alternate `--port` and say so with the URL. The cycle is
    PR-like: Guardians leave inline threads, the human comments, declines,
    pins, accepts suggestions (served suggestions apply immediately), runs
    quick actions on selections, then presses **Complete round** — accepted

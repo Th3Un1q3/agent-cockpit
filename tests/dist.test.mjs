@@ -76,7 +76,7 @@ test("dist inventory and drift checks", async (t) => {
       );
     });
     await check("payload forwards the browse relay port", () => {
-      assert.ok(read(join(payload, ".devcontainer/devcontainer.json")).includes('"forwardPorts": [19988]'));
+      assert.ok(read(join(payload, ".devcontainer/devcontainer.json")).includes('"forwardPorts": [19988, 8765]'));
     });
     await check("payload persists browse pairing data", () => {
       assert.ok(

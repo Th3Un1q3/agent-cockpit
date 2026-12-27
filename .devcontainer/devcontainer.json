@@ -34,8 +34,10 @@
     "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin:/home/vscode/.opencode/bin"
   },
   // The browse relay listens on 127.0.0.1:19988 inside the container; forward it
-  // so the browser extension on the host can pair over localhost:19988.
-  "forwardPorts": [19988],
+  // so the browser extension on the host can pair over localhost:19988. Port
+  // 8765 is the writing skill's fixed review-server port, forwarded so the
+  // host browser can open the served review page at localhost:8765.
+  "forwardPorts": [19988, 8765],
   "postCreateCommand": "just setup",
   "postStartCommand": "bash -c 'just doctor --quiet || true; just skills notice || true'",
   "remoteUser": "vscode",

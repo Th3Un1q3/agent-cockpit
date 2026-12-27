@@ -4,7 +4,7 @@
 // Usage:
 //   render-review.mjs render --piece <piece.md> --bundle <bundle-dir> [--out <file>] [--check]
 //   render-review.mjs import --bundle <bundle-dir> --file <reactions-export.json>
-//   render-review.mjs serve --piece <piece.md> --bundle <bundle-dir> [--port N]
+//   render-review.mjs serve --piece <piece.md> --bundle <bundle-dir> [--port N=8765]
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import {
@@ -1349,7 +1349,7 @@ function serve(args) {
   if (!args.piece || !args.bundle) fail("serve requires --piece and --bundle");
   const piecePath = resolve(args.piece);
   const bundleDir = resolve(args.bundle);
-  const port = args.port === undefined ? 0 : Number.parseInt(args.port, 10);
+  const port = args.port === undefined ? 8765 : Number.parseInt(args.port, 10);
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail("serve --port must be 0-65535");
   const token = randomBytes(24).toString("hex");
   const server = createServer(async (req, res) => {
@@ -1385,6 +1385,13 @@ function serve(args) {
     } catch (error) {
       sendJson(res, error.status ?? 500, { error: error.message });
     }
+  });
+  server.on("error", (error) => {
+    fail(
+      error.code === "EADDRINUSE"
+        ? `port ${port} is already in use — stop the other review server or pass --port <n>`
+        : error.message,
+    );
   });
   server.listen(port, "127.0.0.1", () => {
     const address = server.address();
