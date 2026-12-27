@@ -411,6 +411,8 @@ button{padding:.4rem .8rem;cursor:pointer}
 details{margin:.5rem 0}pre{background:#f6f6f6;padding:.6rem;overflow:auto;font-size:.82rem}
 pre .add{color:#137333}pre .del{color:#b3261e}
 section.abstracts{max-width:46rem;margin:0 auto;padding:0 2rem 3rem}
+.thread.is-filtered{display:none}
+.filter-bar{margin-top:.4rem;font-size:.9rem;display:flex;gap:1rem;align-items:center}
 .selection-bar{margin-top:.5rem;font-size:.9rem;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
 .selection-bar input[type=text]{width:16rem;margin:0}
 .selection-bar button{padding:.2rem .5rem}
@@ -533,6 +535,31 @@ if(addSelectionButton){
     renderSelectionList();
   });
 }
+function applyThreadFilter(){
+  var modeEl=document.getElementById('round-filter');
+  var showEl=document.getElementById('show-resolved');
+  var mode=modeEl?modeEl.value:'latest';
+  var showResolved=showEl?showEl.checked:false;
+  var maxRound=null;
+  document.querySelectorAll('.thread[data-thread-for]').forEach(function(thread){
+    var r=parseInt(thread.dataset.round||'',10);
+    if(Number.isInteger(r)&&(maxRound===null||r>maxRound)){maxRound=r;}
+  });
+  document.querySelectorAll('.thread[data-thread-for]').forEach(function(thread){
+    var status=(thread.dataset.status||'').toLowerCase();
+    var actionable=status==='open'||status==='reopened'||status==='offered'||status==='';
+    var r=parseInt(thread.dataset.round||'',10);
+    var isLatest=maxRound===null||!Number.isInteger(r)||r===maxRound;
+    var roundOk=mode==='all'||isLatest||status==='reopened';
+    var show=roundOk&&(showResolved||actionable);
+    thread.classList.toggle('is-filtered',!show);
+  });
+}
+var roundFilter=document.getElementById('round-filter');
+if(roundFilter){roundFilter.addEventListener('change',applyThreadFilter);}
+var showResolvedToggle=document.getElementById('show-resolved');
+if(showResolvedToggle){showResolvedToggle.addEventListener('change',applyThreadFilter);}
+applyThreadFilter();
 document.getElementById('export-reactions').addEventListener('click',function(){
   var reactions=[];
   document.querySelectorAll('.thread[data-thread-for]').forEach(function(thread){
@@ -587,7 +614,7 @@ function threadHtml(comment, alternatives, validations) {
     )
     .join("\n");
   return `
-<section class="thread ${escapeHtml(f.severity ?? "")}" id="thread-${escapeHtml(comment.id.toLowerCase())}" data-thread-for="${escapeHtml(comment.id)}">
+<section class="thread ${escapeHtml(f.severity ?? "")}${comment._filteredDefault ? " is-filtered" : ""}" id="thread-${escapeHtml(comment.id.toLowerCase())}" data-thread-for="${escapeHtml(comment.id)}" data-round="${escapeHtml(f.round ?? "")}" data-status="${escapeHtml(f.status ?? "")}">
   <div class="thread-head">
     <button type="button" class="thread-toggle" aria-expanded="false">${escapeHtml(f.guardian ?? "")} · ${escapeHtml(f.severity ?? "")} · ${escapeHtml(f.dimension ?? "")}</button>
     <span class="meta">${escapeHtml(comment.id)} · ${escapeHtml(f.status ?? "")}</span>
@@ -612,7 +639,7 @@ function threadHtml(comment, alternatives, validations) {
 function standaloneAltHtml(alt) {
   const f = alt.fields;
   return `
-<section class="thread standalone" id="thread-${escapeHtml(alt.id.toLowerCase())}" data-thread-for="${escapeHtml(alt.id)}">
+<section class="thread standalone${alt._filteredDefault ? " is-filtered" : ""}" id="thread-${escapeHtml(alt.id.toLowerCase())}" data-thread-for="${escapeHtml(alt.id)}" data-round="${escapeHtml(f.round ?? "")}" data-status="${escapeHtml(f.status ?? "")}">
   <div class="thread-head">
     <button type="button" class="thread-toggle" aria-expanded="false">Focus · ${escapeHtml(f.kind ?? "")}</button>
     <span class="meta">${escapeHtml(alt.id)} · ${escapeHtml(f.focus ?? "")} · ${escapeHtml(f.status ?? "")}</span>
@@ -730,6 +757,20 @@ function render(args) {
     process.stderr.write(`render-review: orphan ${orphan.id}: anchor quote not found in current Piece\n`);
   }
 
+  const roundValues = comments
+    .map((c) => Number.parseInt(c.fields.round ?? "", 10))
+    .filter((n) => Number.isInteger(n));
+  const latestRound = roundValues.length ? Math.max(...roundValues) : null;
+  const defaultVisible = (record) => {
+    const status = (record.fields.status ?? "").toLowerCase();
+    if (status === "reopened") return true;
+    if (status !== "open" && status !== "offered" && status !== "") return false;
+    const round = Number.parseInt(record.fields.round ?? "", 10);
+    return latestRound === null || !Number.isInteger(round) || round === latestRound;
+  };
+  for (const comment of comments) comment._filteredDefault = !defaultVisible(comment);
+  for (const alt of alternatives) alt._filteredDefault = !defaultVisible(alt);
+
   const altByComment = new Map();
   for (const alt of alternatives) {
     if (!alt.forId) continue;
@@ -832,6 +873,10 @@ function render(args) {
   <button type="button" id="add-selection-comment" disabled>Add selection comment</button>
   ${passButtons}
   <ul id="selection-list"></ul>
+</div>
+<div class="filter-bar">
+  <label>Round <select id="round-filter"><option value="latest">Latest round</option><option value="all">All rounds</option></select></label>
+  <label><input type="checkbox" id="show-resolved"> Show accepted/applied</label>
 </div></header>
 <main>
 <article class="piece">

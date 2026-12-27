@@ -32,6 +32,47 @@ function writeFixture(ws) {
     [
       "# Critique",
       "",
+      "## C-099",
+      "- guardian: Message",
+      "- pass: core",
+      "- severity: P3",
+      "- dimension: clarity",
+      "- status: accepted",
+      "- anchor-file: guide-x.md",
+      "- anchor-heading: Guide X",
+      `- anchor-quote: ${JSON.stringify(DUPLICATE_QUOTE)}`,
+      "",
+      "### Evidence",
+      "Round 1 comment the human already accepted.",
+      "",
+      "## C-501",
+      "- guardian: Message",
+      "- pass: core",
+      "- severity: P1",
+      "- dimension: grounding",
+      "- status: open",
+      "- round: 2",
+      "- anchor-file: guide-x.md",
+      "- anchor-heading: Guide X",
+      '- anchor-quote: "Third verify the output carefully."',
+      "",
+      "### Evidence",
+      "Round 2 comment, not yet adjudicated.",
+      "",
+      "## C-502",
+      "- guardian: Voice",
+      "- pass: core",
+      "- severity: P1",
+      "- dimension: voice",
+      "- status: reopened",
+      "- round: 1",
+      "- anchor-file: guide-x.md",
+      "- anchor-heading: Guide X",
+      '- anchor-quote: "First do the setup step."',
+      "",
+      "### Evidence",
+      "Round 1 comment reopened by validation in Round 2.",
+      "",
       "## C-101",
       "- guardian: Message",
       "- pass: core",
@@ -158,7 +199,34 @@ test("writing renderer places collapsed inline threads with one-click actions an
   assert.match(html, /id="thread-c-201"[\s\S]*?<button[^>]*>Accept suggestion<\/button>/, "Accept exists even without an Alternative");
   assert.match(html, /data-thread-for="A-901"/, "standalone Focus Alternative renders");
   assert.match(html, /\+Run the frobnicate command second\./);
-  assert.equal((html.match(/<section class="thread /g) ?? []).length, 16, "15 comments + 1 standalone thread at realistic scale");
+  assert.equal((html.match(/<section class="thread /g) ?? []).length, 19, "18 comments + 1 standalone thread at realistic scale");
+});
+
+test("writing renderer hides accepted previous-round comments by default", () => {
+  const ws = createWorkspace({ scaffold: false });
+  writeFixture(ws);
+
+  const result = render(ws);
+  assert.equal(result.status, 0, result.output);
+  const html = ws.read("guide-x.writing/review.html");
+
+  assert.match(html, /id="round-filter"/);
+  assert.match(html, /id="show-resolved"/);
+  assert.match(
+    html,
+    /<section class="thread[^"]*is-filtered"[^>]*data-thread-for="C-099"/,
+    "accepted legacy comment starts filtered out",
+  );
+  assert.doesNotMatch(
+    html,
+    /<section class="thread[^"]*is-filtered"[^>]*data-thread-for="C-501"/,
+    "latest-round open comment is visible",
+  );
+  assert.doesNotMatch(
+    html,
+    /<section class="thread[^"]*is-filtered"[^>]*data-thread-for="C-502"/,
+    "reopened comment is visible even from an earlier round",
+  );
 });
 
 test("writing renderer selection bridge exports pass requests and selection comments into the trace", () => {

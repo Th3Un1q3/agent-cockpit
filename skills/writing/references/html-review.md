@@ -48,7 +48,11 @@ One offline file with inline CSS/JS. The leading word is **inline**: judge
 the text where it sits, PR-review style.
 
 - **Inline threads** — the rendered Piece with a collapsed thread directly
-  under the block each quoted anchor belongs to. One-click actions
+  under the block each quoted anchor belongs to. By default only the latest
+  Round's actionable Comments (open/reopened) are shown; accepted/applied
+  history from earlier Rounds is filtered out behind the header controls
+  (Round selector + "Show accepted/applied") — filtered, never deleted.
+  One-click actions
   (**Accept suggestion**, **Decline**, **Pin**, **Comment**) sit on the
   thread head; expanding shows Evidence, Suggested change, validation
   verdicts, each Alternative as a `-old/+new` diff with its trade-off, and

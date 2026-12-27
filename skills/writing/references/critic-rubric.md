@@ -26,6 +26,7 @@ keep keys verbatim. IDs are permanent and never reused.
 ## C-001
 - guardian: Message
 - pass: core
+- round: 1
 - severity: P1
 - dimension: grounding
 - status: open
@@ -56,7 +57,12 @@ belongs in an Alternative.
 Evidence the application is (or is not) right.
 ```
 
-Field notes: `anchor-quote` is a JSON string (the renderer's parser
+Field notes: `round` is the Round that produced the Comment (recorded by
+the Editor on every new Comment; legacy Comments without it fall back to
+status-only filtering). The review page defaults to the latest round's
+actionable Comments (open/reopened) — accepted/applied history stays in
+the trace and behind the page's filter controls, never deleted.
+`anchor-quote` is a JSON string (the renderer's parser
 JSON-decodes a quoted value, else uses the raw text). `anchor-occurrence`
 is optional (1-based; default: first unclaimed occurrence). Standalone
 Focus Alternatives skip the Comment heading and carry `focus: <label>`

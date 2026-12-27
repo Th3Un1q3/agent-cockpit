@@ -51,7 +51,8 @@ the human/Editor decides.
 
 Spawn on first use with the common contract plus: the Pass file content (or
 "core responsibility: Voice/Message" + the relevant Brief sections), the
-preserve-list, and the snapshot path. Convene all active Guardians in
+preserve-list, the current Round number (set `round: <n>` on every Comment
+you emit), and the snapshot path. Convene all active Guardians in
 parallel on the *same* snapshot, blind to each other. Record each spawn —
 and every resume/replacement — as a trace event with the session ID where
 the harness exposes one.
