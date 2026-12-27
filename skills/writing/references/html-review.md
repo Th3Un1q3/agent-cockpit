@@ -75,7 +75,9 @@ the text where it sits, PR-review style.
   fields for the human's own suggestion, reason, and comment. Clicking a
   highlighted span opens its thread(s).
 - **Floating selection toolbar** — selecting text in the Piece floats a
-  toolbar at the selection: a comment box (anchored by the exact quote),
+  toolbar at the selection (always visible: docked when idle, and it never
+  hides while its input is focused — a collapsed document selection keeps
+  the last selection): a comment box (anchored by the exact quote),
   one button per Pass in the Brief's stack (`@unslop on selection`, …;
   with no Brief stack, `unslop` + `informational`), and a quick-action
   dropdown (*Review line*, *Find alternatives*, *Unslop*, *Rewrite*,

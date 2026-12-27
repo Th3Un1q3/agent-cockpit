@@ -310,6 +310,19 @@ test("writing renderer offers quick actions for a selection in a floating toolba
   assert.match(html, /quick-action/, "quick action wired to pass requests");
 });
 
+test("writing renderer selection toolbar stays visible while its input is focused", () => {
+  const ws = createWorkspace({ scaffold: false });
+  writeFixture(ws);
+
+  const result = render(ws);
+  assert.equal(result.status, 0, result.output);
+  const html = ws.read("guide-x.writing/review.html");
+
+  assert.doesNotMatch(html, /\.selection-bar\{[^}]*display:none/, "toolbar is not hidden by default");
+  assert.match(html, /\.selection-bar\{[^}]*position:fixed/);
+  assert.match(html, /contains\(document\.activeElement\)/, "focus inside the toolbar never dismisses it");
+});
+
 test("writing renderer serve mode imports, applies suggestions, and completes a round over HTTP", async () => {
   const ws = createWorkspace({ scaffold: false });
   writeFixture(ws);

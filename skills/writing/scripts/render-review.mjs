@@ -442,7 +442,7 @@ pre .add{color:#137333}pre .del{color:#b3261e}
 section.abstracts{max-width:46rem;margin:0 auto;padding:0 2rem 3rem}
 .thread.is-filtered{display:none}
 .filter-bar{margin-top:.4rem;font-size:.9rem;display:flex;gap:1rem;align-items:center}
-.selection-bar{position:fixed;z-index:5;display:none;flex-wrap:wrap;gap:.35rem;align-items:center;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:.45rem .6rem;font-size:.9rem;max-width:94vw}
+.selection-bar{position:fixed;z-index:5;top:76px;right:8px;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:.45rem .6rem;font-size:.9rem;max-width:94vw}
 .selection-bar.has-selection{display:flex}
 .selection-bar input[type=text]{width:13rem;margin:0}
 .selection-bar button{padding:.2rem .5rem}
@@ -584,7 +584,8 @@ function renderSelectionList(){
   });
 }
 document.addEventListener('selectionchange',function(){
-  currentSelection=computeSelection();
+  var nextSelection=computeSelection();
+  if(nextSelection){currentSelection=nextSelection;}
   var label=document.getElementById('selection-quote');
   if(label){label.textContent=currentSelection?('Selected: "'+currentSelection.quote.slice(0,100)+'"'):'Select text in the Piece to comment on it or request a Pass.';}
   document.querySelectorAll('[data-pass-request]').forEach(function(button){button.disabled=!currentSelection;});
@@ -595,13 +596,17 @@ document.addEventListener('selectionchange',function(){
   var bar=document.getElementById('selection-bar');
   if(bar){
     bar.classList.toggle('has-selection',!!currentSelection);
-    if(currentSelection&&currentSelection.rect){
-      var r=currentSelection.rect;
+    var focusInside=document.activeElement&&bar.contains(document.activeElement);
+    if(nextSelection&&nextSelection.rect){
+      var r=nextSelection.rect;
       var x=Math.min(Math.max(8,r.left),Math.max(8,window.innerWidth-340));
       var y=r.bottom+8;
       if(y>window.innerHeight-90){y=Math.max(8,r.top-84);}
       bar.style.left=x+'px';
       bar.style.top=y+'px';
+    }else if(!focusInside){
+      bar.style.left='';
+      bar.style.top='';
     }
   }
 });
