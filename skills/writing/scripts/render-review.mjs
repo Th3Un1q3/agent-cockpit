@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// Render a writing Bundle's review.html, or import browser-exported reactions.
+// Render a writing Bundle's review.html, import browser-exported reactions,
+// or serve the review page with feedback write-back.
 // Usage:
 //   render-review.mjs render --piece <piece.md> --bundle <bundle-dir> [--out <file>] [--check]
 //   render-review.mjs import --bundle <bundle-dir> --file <reactions-export.json>
-import { createHash } from "node:crypto";
+//   render-review.mjs serve --piece <piece.md> --bundle <bundle-dir> [--port N]
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 import {
   existsSync,
   mkdirSync,
@@ -18,6 +21,17 @@ const SCHEMA_VERSION = 1;
 function fail(message) {
   process.stderr.write(`render-review: ${message}\n`);
   process.exit(2);
+}
+
+function httpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function readRequiredOrThrow(path, label) {
+  if (!existsSync(path)) throw httpError(500, `${label} not found: ${path}`);
+  return readFileSync(path, "utf8");
 }
 
 function parseArgs(argv) {
@@ -380,7 +394,19 @@ function bodyHtml(record) {
 }
 
 function candidateText(record) {
-  const quoted = record.body
+  const lines = record.body;
+  const fenceStart = lines.findIndex((line) => /^```diff\b/.test(line.trim()));
+  if (fenceStart >= 0) {
+    const candidate = [];
+    for (let i = fenceStart + 1; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^```/.test(line.trim())) break;
+      if (line.startsWith("+") && !line.startsWith("+++")) candidate.push(line.slice(1));
+      else if (line.startsWith(" ")) candidate.push(line.slice(1));
+    }
+    return candidate.join("\n").trim();
+  }
+  const quoted = lines
     .map((line) => line.replace(/^\s*>\s?/, ""))
     .filter((line, index, arr) => line.trim() !== "" || arr.slice(0, index).some((l) => l.trim() !== ""));
   return quoted.join("\n").trim();
@@ -403,6 +429,9 @@ mark.anchor.selected{background:#ffb020}
 .thread button.chosen{background:#137333;color:#fff;border-color:#137333}
 .meta{font-size:.82rem;color:#555}
 .diff{font-family:ui-monospace,monospace;font-size:.88rem;margin:.4rem 0}
+.diff-block{font-family:ui-monospace,monospace;font-size:.85rem;background:#fff;border:1px solid #ddd;padding:.4rem .6rem}
+.diff-block .diff-del,.diff-block .diff-add,.diff-block .diff-meta{display:block;padding:0 .2rem}
+.diff-block .diff-meta{color:#666}
 .diff-del{background:#fce8e6;color:#7a1f1a;padding:.1rem .4rem}
 .diff-add{background:#e6f4ea;color:#137333;padding:.1rem .4rem}
 .alternative{border-top:1px dashed #ccc;padding-top:.4rem;margin-top:.4rem}
@@ -413,8 +442,9 @@ pre .add{color:#137333}pre .del{color:#b3261e}
 section.abstracts{max-width:46rem;margin:0 auto;padding:0 2rem 3rem}
 .thread.is-filtered{display:none}
 .filter-bar{margin-top:.4rem;font-size:.9rem;display:flex;gap:1rem;align-items:center}
-.selection-bar{margin-top:.5rem;font-size:.9rem;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
-.selection-bar input[type=text]{width:16rem;margin:0}
+.selection-bar{position:fixed;z-index:5;display:none;flex-wrap:wrap;gap:.35rem;align-items:center;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:.45rem .6rem;font-size:.9rem;max-width:94vw}
+.selection-bar.has-selection{display:flex}
+.selection-bar input[type=text]{width:13rem;margin:0}
 .selection-bar button{padding:.2rem .5rem}
 .selection-bar button:disabled{opacity:.45;cursor:default}
 #selection-list{margin:.2rem 0 0;padding-left:1.2rem;width:100%}
@@ -422,6 +452,45 @@ section.abstracts{max-width:46rem;margin:0 auto;padding:0 2rem 3rem}
 
 const JS = `
 var threadState={};
+var WRITE_TOKEN=window.__WRITE_TOKEN__||null;
+var saveTimer=null;
+function setSaveStatus(text){
+  var el=document.getElementById('save-status');
+  if(el){el.textContent=text;}
+}
+function buildPayload(){
+  var reactions=[];
+  document.querySelectorAll('.thread[data-thread-for]').forEach(function(thread){
+    var target=thread.dataset.threadFor;
+    var state=threadState[target]||{decision:'',alternativeId:null,pin:false};
+    function field(name){var el=thread.querySelector('[data-field="'+name+'"]');return el?el.value.trim():'';}
+    var reason=field('reason');
+    var comment=field('comment');
+    var suggestion=field('suggestion');
+    if(state.decision||state.pin||reason||comment||suggestion){
+      reactions.push({target:target,decision:state.decision||'comment',alternativeId:state.alternativeId||null,pin:!!state.pin,reason:reason,comment:comment,suggestion:suggestion});
+    }
+  });
+  return {schemaVersion:1,piece:document.getElementById('piece-name').textContent,reactions:reactions,passRequests:passRequests,selectionComments:selectionComments};
+}
+function autosave(){
+  if(!WRITE_TOKEN){return;}
+  clearTimeout(saveTimer);
+  setSaveStatus('Saving…');
+  saveTimer=setTimeout(function(){
+    fetch('/reactions',{method:'POST',headers:{'content-type':'application/json','x-write-token':WRITE_TOKEN},body:JSON.stringify(buildPayload())})
+      .then(function(response){if(!response.ok){throw new Error('save failed');}return response.json();})
+      .then(function(result){setSaveStatus('Saved · '+result.imported+' imported');})
+      .catch(function(){setSaveStatus('Save failed — use Export reactions JSON');});
+  },300);
+}
+function applyDirect(alternativeId,button){
+  if(!WRITE_TOKEN||!alternativeId){return;}
+  fetch('/apply-suggestion',{method:'POST',headers:{'content-type':'application/json','x-write-token':WRITE_TOKEN},body:JSON.stringify({alternativeId:alternativeId})})
+    .then(function(response){if(!response.ok){throw new Error('apply failed');}return response.json();})
+    .then(function(){if(button){button.textContent='Applied ✓';}})
+    .catch(function(){setSaveStatus('Apply failed — see Export');});
+}
 function openThread(thread,focusComment){
   var body=thread.querySelector('.thread-body');
   body.hidden=false;
@@ -464,6 +533,7 @@ document.querySelectorAll('[data-action]').forEach(function(button){
       state.decision='accept';
       state.alternativeId=button.dataset.alt||null;
       button.classList.add('chosen');
+      applyDirect(state.alternativeId,button);
     }else if(action==='decline'){
       state.decision='reject';
       state.alternativeId=null;
@@ -474,7 +544,11 @@ document.querySelectorAll('[data-action]').forEach(function(button){
     }else if(action==='comment'){
       openThread(thread,true);
     }
+    if(action!=='comment'){autosave();}
   });
+});
+document.addEventListener('input',function(event){
+  if(event.target.matches&&event.target.matches('.thread [data-field]')){autosave();}
 });
 var passRequests=[];
 var selectionComments=[];
@@ -491,7 +565,8 @@ function computeSelection(){
   document.querySelectorAll('article.piece h1,article.piece h2,article.piece h3,article.piece h4,article.piece h5,article.piece h6').forEach(function(h){
     if(h.compareDocumentPosition(range.startContainer)&Node.DOCUMENT_POSITION_FOLLOWING){heading=h.textContent.trim();}
   });
-  return {quote:quote,heading:heading};
+  var rect=range.getBoundingClientRect();
+  return {quote:quote,heading:heading,rect:{top:rect.top,bottom:rect.bottom,left:rect.left}};
 }
 function renderSelectionList(){
   var list=document.getElementById('selection-list');
@@ -515,15 +590,39 @@ document.addEventListener('selectionchange',function(){
   document.querySelectorAll('[data-pass-request]').forEach(function(button){button.disabled=!currentSelection;});
   var addButton=document.getElementById('add-selection-comment');
   if(addButton){addButton.disabled=!currentSelection;}
+  var runButton=document.getElementById('run-quick-action');
+  if(runButton){runButton.disabled=!currentSelection;}
+  var bar=document.getElementById('selection-bar');
+  if(bar){
+    bar.classList.toggle('has-selection',!!currentSelection);
+    if(currentSelection&&currentSelection.rect){
+      var r=currentSelection.rect;
+      var x=Math.min(Math.max(8,r.left),Math.max(8,window.innerWidth-340));
+      var y=r.bottom+8;
+      if(y>window.innerHeight-90){y=Math.max(8,r.top-84);}
+      bar.style.left=x+'px';
+      bar.style.top=y+'px';
+    }
+  }
 });
 document.querySelectorAll('[data-pass-request]').forEach(function(button){
   button.addEventListener('click',function(){
     if(!currentSelection){return;}
     var entry={pass:button.dataset.passRequest,quote:currentSelection.quote,heading:currentSelection.heading};
     var exists=passRequests.some(function(item){return item.pass===entry.pass&&item.quote===entry.quote;});
-    if(!exists){passRequests.push(entry);renderSelectionList();}
+    if(!exists){passRequests.push(entry);renderSelectionList();autosave();}
   });
 });
+var runQuickButton=document.getElementById('run-quick-action');
+if(runQuickButton){
+  runQuickButton.addEventListener('click',function(){
+    if(!currentSelection){return;}
+    var actionEl=document.getElementById('quick-action');
+    var entry={pass:actionEl?actionEl.value:'review-line',quote:currentSelection.quote,heading:currentSelection.heading};
+    var exists=passRequests.some(function(item){return item.pass===entry.pass&&item.quote===entry.quote;});
+    if(!exists){passRequests.push(entry);renderSelectionList();autosave();}
+  });
+}
 var addSelectionButton=document.getElementById('add-selection-comment');
 if(addSelectionButton){
   addSelectionButton.addEventListener('click',function(){
@@ -533,6 +632,7 @@ if(addSelectionButton){
     selectionComments.push({quote:currentSelection.quote,heading:currentSelection.heading,comment:comment});
     input.value='';
     renderSelectionList();
+    autosave();
   });
 }
 function applyThreadFilter(){
@@ -561,19 +661,7 @@ var showResolvedToggle=document.getElementById('show-resolved');
 if(showResolvedToggle){showResolvedToggle.addEventListener('change',applyThreadFilter);}
 applyThreadFilter();
 document.getElementById('export-reactions').addEventListener('click',function(){
-  var reactions=[];
-  document.querySelectorAll('.thread[data-thread-for]').forEach(function(thread){
-    var target=thread.dataset.threadFor;
-    var state=threadState[target]||{decision:'',alternativeId:null,pin:false};
-    function field(name){var el=thread.querySelector('[data-field="'+name+'"]');return el?el.value.trim():'';}
-    var reason=field('reason');
-    var comment=field('comment');
-    var suggestion=field('suggestion');
-    if(state.decision||state.pin||reason||comment||suggestion){
-      reactions.push({target:target,decision:state.decision||'comment',alternativeId:state.alternativeId||null,pin:!!state.pin,reason:reason,comment:comment,suggestion:suggestion});
-    }
-  });
-  var payload={schemaVersion:1,piece:document.getElementById('piece-name').textContent,reactions:reactions,passRequests:passRequests,selectionComments:selectionComments};
+  var payload=buildPayload();
   var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   var link=document.createElement('a');
   link.href=URL.createObjectURL(blob);
@@ -581,18 +669,43 @@ document.getElementById('export-reactions').addEventListener('click',function(){
   link.click();
   URL.revokeObjectURL(link.href);
 });
+var completeButton=document.getElementById('complete-round');
+if(completeButton){
+  completeButton.addEventListener('click',function(){
+    var status=document.getElementById('round-status');
+    function show(text){if(status){status.textContent=text;}}
+    if(!WRITE_TOKEN){
+      show('Serve this page to complete the round here — or hand the Editor your exported JSON in chat.');
+      return;
+    }
+    show('Completing round…');
+    fetch('/complete-round',{method:'POST',headers:{'content-type':'application/json','x-write-token':WRITE_TOKEN},body:JSON.stringify(buildPayload())})
+      .then(function(response){if(!response.ok){throw new Error('complete failed');}return response.json();})
+      .then(function(result){
+        var appliedText=result.applied&&result.applied.length?('Applied: '+result.applied.join(', ')+'. '):'';
+        show('Round complete — '+appliedText+'snapshot '+result.snapshot+'. The Editor now addresses the remaining findings.');
+        setSaveStatus('Saved');
+      })
+      .catch(function(){show('Complete round failed — use Export reactions JSON and tell the Editor in chat.');});
+  });
+}
 `;
 
-function diffHtml(original, candidate) {
-  const del = original
-    .split("\n")
-    .map((line) => `<div class="diff-del">-${escapeHtml(line)}</div>`)
-    .join("");
-  const add = candidate
-    .split("\n")
-    .map((line) => `<div class="diff-add">+${escapeHtml(line)}</div>`)
-    .join("");
-  return `<div class="diff">${del}${add}</div>`;
+function diffHtml(original, candidate, fileLabel = "Piece") {
+  const removed = original.split("\n");
+  const added = candidate.split("\n");
+  const header = [
+    `<span class="diff-meta">--- a/${escapeHtml(fileLabel)}</span>`,
+    `<span class="diff-meta">+++ b/${escapeHtml(fileLabel)}</span>`,
+    `<span class="diff-meta">@@ -1,${removed.length} +1,${added.length} @@</span>`,
+  ].join("\n");
+  const del = removed
+    .map((line) => `<span class="diff-del">-${escapeHtml(line)}</span>`)
+    .join("\n");
+  const add = added
+    .map((line) => `<span class="diff-add">+${escapeHtml(line)}</span>`)
+    .join("\n");
+  return `<pre class="diff-block">${header}\n${del}\n${add}</pre>`;
 }
 
 function threadHtml(comment, alternatives, validations) {
@@ -604,7 +717,7 @@ function threadHtml(comment, alternatives, validations) {
   const altHtml = alternatives
     .map(
       (a) =>
-        `<div class="alternative" id="${escapeHtml(a.id.toLowerCase())}"><strong>${escapeHtml(a.id)}</strong> <span class="meta">${escapeHtml(a.fields.kind ?? "")} · ${escapeHtml(a.fields.status ?? "")}</span>${diffHtml(original, candidateText(a))}<p class="meta">Trade-off: ${escapeHtml(a.fields.tradeoff ?? "")}</p><button type="button" data-action="accept-suggestion" data-alt="${escapeHtml(a.id)}">Accept suggestion</button></div>`,
+        `<div class="alternative" id="${escapeHtml(a.id.toLowerCase())}"><strong>${escapeHtml(a.id)}</strong> <span class="meta">${escapeHtml(a.fields.kind ?? "")} · ${escapeHtml(a.fields.status ?? "")}</span>${diffHtml(original, candidateText(a), f["anchor-file"] ?? "Piece")}<p class="meta">Trade-off: ${escapeHtml(a.fields.tradeoff ?? "")}</p><button type="button" data-action="accept-suggestion" data-alt="${escapeHtml(a.id)}">Accept suggestion</button></div>`,
     )
     .join("\n");
   const valHtml = validations
@@ -649,7 +762,7 @@ function standaloneAltHtml(alt) {
     <button type="button" data-action="comment" aria-expanded="false">Comment</button>
   </div>
   <div class="thread-body" hidden>
-    ${diffHtml(f["anchor-quote"] ?? "", candidateText(alt))}
+    ${diffHtml(f["anchor-quote"] ?? "", candidateText(alt), f["anchor-file"] ?? "Piece")}
     <p class="meta">Trade-off: ${escapeHtml(f.tradeoff ?? "")}</p>
     <label>Your suggestion <textarea data-field="suggestion" rows="2"></textarea></label>
     <label>Reason <input type="text" data-field="reason" placeholder="why (feeds Taste when motivated)"></label>
@@ -677,12 +790,11 @@ function briefPasses(bundleDir) {
   return [...new Set(names.filter((name) => name !== "core"))];
 }
 
-function render(args) {
-  if (!args.piece || !args.bundle) fail("render requires --piece and --bundle");
-  const piecePath = resolve(args.piece);
-  const bundleDir = resolve(args.bundle);
-  const pieceText = readRequired(piecePath, "piece");
-  const critiqueText = readRequired(join(bundleDir, "critique.md"), "critique.md");
+function buildHtml(pieceInput, bundleInput, token = null) {
+  const piecePath = resolve(pieceInput);
+  const bundleDir = resolve(bundleInput);
+  const pieceText = readRequiredOrThrow(piecePath, "piece");
+  const critiqueText = readRequiredOrThrow(join(bundleDir, "critique.md"), "critique.md");
   const tracePath = join(bundleDir, "trace.md");
   const traceText = existsSync(tracePath) ? readFileSync(tracePath, "utf8") : "";
 
@@ -720,7 +832,7 @@ function render(args) {
     requireFields(val, ["guardian", "verdict", "checked-version"], errors);
     if (val.forId && !commentIds.has(val.forId)) errors.push(`${val.id}: targets unknown comment ${val.forId}`);
   }
-  if (errors.length) fail(errors.join("\nrender-review: "));
+  if (errors.length) throw httpError(500, errors.join("; "));
 
   const pieceBase = basename(piecePath);
   const claimed = [];
@@ -867,11 +979,23 @@ function render(args) {
 <header><h1>Review: <span id="piece-name">${escapeHtml(pieceBase)}</span></h1>
 <p class="meta">Generated projection of the writing Bundle. Markdown records are canonical; do not edit this file.</p>
 <button id="export-reactions" type="button">Export reactions JSON</button>
-<div class="selection-bar">
+<button id="complete-round" type="button">Complete round</button>
+<span id="save-status" role="status"></span> <span id="round-status" role="status"></span>
+<div class="selection-bar" id="selection-bar">
   <span id="selection-quote">Select text in the Piece to comment on it or request a Pass.</span>
   <input type="text" id="selection-comment-text" placeholder="Comment on selection">
   <button type="button" id="add-selection-comment" disabled>Add selection comment</button>
   ${passButtons}
+  <select id="quick-action" aria-label="Quick action for selection">
+    <option value="review-line">Review line</option>
+    <option value="find-alternatives">Find alternatives</option>
+    <option value="unslop">Unslop</option>
+    <option value="rewrite">Rewrite</option>
+    <option value="shorten">Shorten</option>
+    <option value="expand">Expand</option>
+    <option value="check-grounding">Check grounding</option>
+  </select>
+  <button type="button" id="run-quick-action" disabled>Run on selection</button>
   <ul id="selection-list"></ul>
 </div>
 <div class="filter-bar">
@@ -901,17 +1025,42 @@ ${traceAbstract}</details>
 </html>
 `;
 
+  let servedHtml = html;
+  if (token) {
+    servedHtml = html.replace(
+      "<script>",
+      `<script>window.__WRITE_TOKEN__=${JSON.stringify(token)};</script>\n<script>`,
+    );
+  }
+  return {
+    html: servedHtml,
+    comments: comments.length,
+    alternatives: alternatives.length,
+    validations: validations.length,
+    orphans: orphans.length,
+  };
+}
+
+function render(args) {
+  if (!args.piece || !args.bundle) fail("render requires --piece and --bundle");
+  const bundleDir = resolve(args.bundle);
+  let built;
+  try {
+    built = buildHtml(args.piece, args.bundle);
+  } catch (error) {
+    fail(error.message);
+  }
   const outPath = resolve(args.out ?? join(bundleDir, "review.html"));
   if (args.check) {
     process.stdout.write(
-      `render-review check: ok (${comments.length} comments, ${alternatives.length} alternatives, ${validations.length} validations, ${orphans.length} orphan(s))\n`,
+      `render-review check: ok (${built.comments} comments, ${built.alternatives} alternatives, ${built.validations} validations, ${built.orphans} orphan(s))\n`,
     );
     return;
   }
   mkdirSync(resolve(outPath, ".."), { recursive: true });
-  writeFileSync(outPath, html);
+  writeFileSync(outPath, built.html);
   process.stdout.write(
-    `render-review: wrote ${outPath} (${comments.length} comments, ${orphans.length} orphan(s))\n`,
+    `render-review: wrote ${outPath} (${built.comments} comments, ${built.orphans} orphan(s))\n`,
   );
 }
 
@@ -919,21 +1068,14 @@ function oneLine(value) {
   return String(value ?? "").replace(/\s+/g, " ").trim();
 }
 
-function importReactions(args) {
-  if (!args.bundle || !args.file) fail("import requires --bundle and --file");
-  const bundleDir = resolve(args.bundle);
-  let payload;
-  try {
-    payload = JSON.parse(readRequired(resolve(args.file), "reactions export"));
-  } catch {
-    fail("reactions export is not valid JSON");
-  }
-  if (payload.schemaVersion !== SCHEMA_VERSION || !Array.isArray(payload.reactions)) {
-    fail(`reactions export must have schemaVersion ${SCHEMA_VERSION} and a reactions array`);
+function importPayload(payload, bundleDirInput) {
+  const bundleDir = resolve(bundleDirInput);
+  if (!payload || typeof payload !== "object" || payload.schemaVersion !== SCHEMA_VERSION || !Array.isArray(payload.reactions)) {
+    throw httpError(400, `reactions export must have schemaVersion ${SCHEMA_VERSION} and a reactions array`);
   }
   const reactions = payload.reactions.map((r, index) => {
     if (!r || typeof r !== "object" || typeof r.decision !== "string" || r.decision.trim() === "") {
-      fail(`reaction ${index} is missing a decision`);
+      throw httpError(400, `reaction ${index} is missing a decision`);
     }
     return {
       target: r.target ? String(r.target) : null,
@@ -946,20 +1088,20 @@ function importReactions(args) {
     };
   });
   if (payload.passRequests !== undefined && !Array.isArray(payload.passRequests)) {
-    fail("reactions export passRequests must be an array");
+    throw httpError(400, "reactions export passRequests must be an array");
   }
   if (payload.selectionComments !== undefined && !Array.isArray(payload.selectionComments)) {
-    fail("reactions export selectionComments must be an array");
+    throw httpError(400, "reactions export selectionComments must be an array");
   }
   const passRequests = (payload.passRequests ?? []).map((r, index) => {
     if (!r || typeof r !== "object" || !oneLine(r.pass) || !String(r.quote ?? "").trim()) {
-      fail(`passRequest ${index} needs pass and quote`);
+      throw httpError(400, `passRequest ${index} needs pass and quote`);
     }
     return { pass: oneLine(r.pass), quote: String(r.quote).trim(), heading: oneLine(r.heading) };
   });
   const selectionComments = (payload.selectionComments ?? []).map((r, index) => {
     if (!r || typeof r !== "object" || !String(r.quote ?? "").trim() || !oneLine(r.comment)) {
-      fail(`selectionComment ${index} needs quote and comment`);
+      throw httpError(400, `selectionComment ${index} needs quote and comment`);
     }
     return {
       quote: String(r.quote).trim(),
@@ -1008,8 +1150,7 @@ function importReactions(args) {
     nextSeq += 1;
   }
   if (fresh.length === 0) {
-    process.stdout.write("render-review import: 0 imported, all duplicates\n");
-    return;
+    return { imported: 0, duplicates: entries.length };
   }
 
   if (!trace.endsWith("\n") && trace !== "") trace += "\n";
@@ -1039,9 +1180,216 @@ function importReactions(args) {
     trace += `- fingerprint: ${r.fingerprint}\n`;
   }
   writeFileSync(tracePath, trace);
-  process.stdout.write(
-    `render-review import: imported ${fresh.length} reaction(s), skipped ${entries.length - fresh.length} duplicate(s)\n`,
+  return { imported: fresh.length, duplicates: entries.length - fresh.length };
+}
+
+
+function importReactions(args) {
+  if (!args.bundle || !args.file) fail("import requires --bundle and --file");
+  let payload;
+  try {
+    payload = JSON.parse(readRequired(resolve(args.file), "reactions export"));
+  } catch {
+    fail("reactions export is not valid JSON");
+  }
+  let result;
+  try {
+    result = importPayload(payload, args.bundle);
+  } catch (error) {
+    fail(error.message);
+  }
+  if (result.imported === 0) {
+    process.stdout.write("render-review import: 0 imported, all duplicates\n");
+  } else {
+    process.stdout.write(
+      `render-review import: imported ${result.imported} reaction(s), skipped ${result.duplicates} duplicate(s)\n`,
+    );
+  }
+}
+function allocateImportId(trace) {
+  const max = Math.max(
+    0,
+    ...[...trace.matchAll(/^## R-IMP-(\d+)\s*$/gm)].map((m) => Number.parseInt(m[1], 10)),
   );
+  return `R-IMP-${String(max + 1).padStart(3, "0")}`;
+}
+
+function appendTraceSection(bundleDir, section) {
+  const tracePath = join(resolve(bundleDir), "trace.md");
+  let trace = existsSync(tracePath) ? readFileSync(tracePath, "utf8") : "";
+  if (trace !== "" && !trace.endsWith("\n")) trace += "\n";
+  trace += `\n${section.trim()}\n`;
+  writeFileSync(tracePath, trace);
+  return trace;
+}
+
+function applySuggestion(pieceInput, bundleInput, alternativeId) {
+  if (!alternativeId || typeof alternativeId !== "string") {
+    throw httpError(400, "apply-suggestion requires alternativeId");
+  }
+  const piecePath = resolve(pieceInput);
+  const bundleDir = resolve(bundleInput);
+  const critiqueText = readRequiredOrThrow(join(bundleDir, "critique.md"), "critique.md");
+  const records = parseRecords(critiqueText, {
+    comment: true,
+    alternative: true,
+    validation: false,
+    reaction: false,
+  });
+  const alt = records.find((r) => r.kind === "alternative" && r.id === alternativeId);
+  if (!alt) throw httpError(404, `unknown alternative: ${alternativeId}`);
+  const comment = alt.forId
+    ? records.find((r) => r.kind === "comment" && r.id === alt.forId)
+    : null;
+  if (alt.forId && !comment) throw httpError(404, `unknown comment: ${alt.forId}`);
+  const quote = comment?.fields["anchor-quote"] ?? alt.fields["anchor-quote"] ?? "";
+  const candidate = candidateText(alt);
+  if (!quote || !candidate) throw httpError(400, `${alternativeId} has no anchor quote or candidate text`);
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify(["direct-apply", alternativeId, quote, candidate]))
+    .digest("hex");
+  const tracePath = join(bundleDir, "trace.md");
+  const trace = existsSync(tracePath) ? readFileSync(tracePath, "utf8") : "";
+  if (trace.includes(fingerprint)) return { alreadyApplied: true, alternativeId };
+  const pieceText = readRequiredOrThrow(piecePath, "piece");
+  const starts = allOccurrences(pieceText, quote);
+  if (starts.length === 0) {
+    throw httpError(409, `${alternativeId}: anchor quote no longer in the Piece`);
+  }
+  const occurrence = Number.parseInt(comment?.fields["anchor-occurrence"] ?? "", 10);
+  const at =
+    Number.isInteger(occurrence) && occurrence >= 1 && occurrence <= starts.length
+      ? starts[occurrence - 1]
+      : starts[0];
+  writeFileSync(piecePath, pieceText.slice(0, at) + candidate + pieceText.slice(at + quote.length));
+  const id = allocateImportId(trace);
+  appendTraceSection(
+    bundleDir,
+    `## ${id}
+- actor: human
+- type: direct-apply
+- target: ${alt.forId ?? "none"}
+- applied-alternative: ${alternativeId}
+- anchor-quote: ${JSON.stringify(quote)}
+- source: html-apply
+- fingerprint: ${fingerprint}`,
+  );
+  return { applied: true, alternativeId };
+}
+
+function completeRound(payload, pieceInput, bundleInput) {
+  const piecePath = resolve(pieceInput);
+  const bundleDir = resolve(bundleInput);
+  let imported = { imported: 0, duplicates: 0 };
+  if (payload && Array.isArray(payload.reactions)) {
+    imported = importPayload(payload, bundleDir);
+  }
+  const applied = [];
+  const alreadyApplied = [];
+  const errors = [];
+  for (const reaction of payload?.reactions ?? []) {
+    if (reaction?.decision !== "accept" || !reaction?.alternativeId) continue;
+    try {
+      const result = applySuggestion(piecePath, bundleDir, reaction.alternativeId);
+      if (result.alreadyApplied) alreadyApplied.push(reaction.alternativeId);
+      else applied.push(reaction.alternativeId);
+    } catch (error) {
+      errors.push(`${reaction.alternativeId}: ${error.message}`);
+    }
+  }
+  const versionsDir = join(bundleDir, "versions");
+  mkdirSync(versionsDir, { recursive: true });
+  const numbers = readdirSync(versionsDir)
+    .map((name) => /^v(\d+)-/.exec(name)?.[1])
+    .filter(Boolean)
+    .map((n) => Number.parseInt(n, 10));
+  const snapshotName = `v${String(Math.max(0, ...numbers) + 1).padStart(3, "0")}-complete-round.md`;
+  writeFileSync(join(versionsDir, snapshotName), readRequiredOrThrow(piecePath, "piece"));
+  appendTraceSection(
+    bundleDir,
+    `## Complete round — versions/${snapshotName}
+- imported: ${imported.imported}
+- applied: ${applied.length ? applied.join(", ") : "none"}
+- already-applied: ${alreadyApplied.length ? alreadyApplied.join(", ") : "none"}${errors.length ? `\n- errors: ${oneLine(errors.join("; "))}` : ""}
+- snapshot: versions/${snapshotName}
+- source: html-complete-round`,
+  );
+  return {
+    snapshot: `versions/${snapshotName}`,
+    applied,
+    alreadyApplied,
+    errors,
+    imported: imported.imported,
+    duplicates: imported.duplicates,
+  };
+}
+
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.end(body);
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1_000_000) throw httpError(413, "request body too large");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    throw httpError(400, "request body is not valid JSON");
+  }
+}
+
+function serve(args) {
+  if (!args.piece || !args.bundle) fail("serve requires --piece and --bundle");
+  const piecePath = resolve(args.piece);
+  const bundleDir = resolve(args.bundle);
+  const port = args.port === undefined ? 0 : Number.parseInt(args.port, 10);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) fail("serve --port must be 0-65535");
+  const token = randomBytes(24).toString("hex");
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      if (req.method === "GET" && url.pathname === "/healthz") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("ok");
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/") {
+        const built = buildHtml(piecePath, bundleDir, token);
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(built.html);
+        return;
+      }
+      if (req.method === "POST" && ["/reactions", "/apply-suggestion", "/complete-round"].includes(url.pathname)) {
+        if (req.headers["x-write-token"] !== token) throw httpError(401, "bad write token");
+        if (!String(req.headers["content-type"] ?? "").includes("application/json")) {
+          throw httpError(400, "content-type must be application/json");
+        }
+        const body = await readJsonBody(req);
+        if (url.pathname === "/reactions") {
+          sendJson(res, 200, importPayload(body, bundleDir));
+        } else if (url.pathname === "/apply-suggestion") {
+          sendJson(res, 200, applySuggestion(piecePath, bundleDir, body.alternativeId));
+        } else {
+          sendJson(res, 200, completeRound(body, piecePath, bundleDir));
+        }
+        return;
+      }
+      throw httpError(404, "not found");
+    } catch (error) {
+      sendJson(res, error.status ?? 500, { error: error.message });
+    }
+  });
+  server.listen(port, "127.0.0.1", () => {
+    const address = server.address();
+    process.stdout.write(`serve: http://127.0.0.1:${address.port}/\n`);
+  });
 }
 
 const args = parseArgs(process.argv.slice(2));
@@ -1050,9 +1398,12 @@ if (command === "render") {
   render(args);
 } else if (command === "import") {
   importReactions(args);
+} else if (command === "serve") {
+  serve(args);
 } else {
   fail(
     "usage: render-review.mjs render --piece <piece.md> --bundle <bundle-dir> [--out <file>] [--check]\n" +
-      "       render-review.mjs import --bundle <bundle-dir> --file <reactions-export.json>",
+      "       render-review.mjs import --bundle <bundle-dir> --file <reactions-export.json>\n" +
+      "       render-review.mjs serve --piece <piece.md> --bundle <bundle-dir> [--port N]",
   );
 }

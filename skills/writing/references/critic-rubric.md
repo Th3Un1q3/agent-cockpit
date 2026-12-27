@@ -67,7 +67,10 @@ JSON-decodes a quoted value, else uses the raw text). `anchor-occurrence`
 is optional (1-based; default: first unclaimed occurrence). Standalone
 Focus Alternatives skip the Comment heading and carry `focus: <label>`
 plus their own `anchor-quote`. `kind` is open vocabulary (`rewrite`,
-`order-variant`, `angle`, …).
+`order-variant`, `angle`, …). An Alternative's candidate text is either a
+blockquote (legacy) or a fenced ```diff suggestion block — prefer the diff
+form; the renderer reconstructs the candidate from its `+`/context lines
+and renders every suggestion as a unified diff.
 
 `trace.md` is append-only. Reactions and events look like:
 

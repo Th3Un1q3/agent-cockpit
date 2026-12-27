@@ -23,6 +23,8 @@ unclaimed occurrence).
 ## Commands
 
 ```sh
+node <skill-dir>/scripts/render-review.mjs serve \
+  --piece <piece.md> --bundle <bundle-dir> [--port N]
 node <skill-dir>/scripts/render-review.mjs render \
   --piece <piece.md> --bundle <bundle-dir> [--out <bundle-dir>/review.html] [--check]
 node <skill-dir>/scripts/render-review.mjs import \
@@ -33,6 +35,18 @@ node <skill-dir>/scripts/render-review.mjs import \
   output HTML. Hard-errors (exit 2, nothing written) on duplicate IDs or
   malformed/missing required fields; stale anchors are warnings, not
   failures. `--check` validates and reports orphans without writing.
+- `serve` — the same page over loopback HTTP (Node built-ins only, ephemeral
+  port by default, `127.0.0.1` bind). The page is regenerated per request
+  from disk; a per-run token is embedded only in the served copy. Routes:
+  `GET /` the page, `GET /healthz`, `POST /reactions` (token + JSON →
+  the same fingerprinted import, autosaved by the page on every action),
+  `POST /apply-suggestion` (applies one accepted Alternative's exact
+  replacement to its anchored span in the Piece and traces it; idempotent
+  per Alternative), `POST /complete-round` (imports the payload, applies
+  every accepted suggestion not yet applied, snapshots the Piece to
+  `versions/vNNN-complete-round.md`, and traces the completion). Stop with
+  Ctrl-C. In a devcontainer the printed port must be forwarded for the host
+  browser (auto-forward usually surfaces it; the Ports view is the fallback).
 - `import` — appends the browser-exported entries to `trace.md` as new
   Reactions, Pass requests, and selection comments, each with a content
   fingerprint. It rewrites nothing else — status transitions *are* the new
@@ -58,12 +72,19 @@ the text where it sits, PR-review style.
   verdicts, each Alternative as a `-old/+new` diff with its trade-off, and
   fields for the human's own suggestion, reason, and comment. Clicking a
   highlighted span opens its thread(s).
-- **Selection bar** — selecting text in the Piece enables a comment box
-  (anchored by the exact quote) and one button per Pass in the Brief's
-  stack (`@unslop on selection`, …); with no Brief stack, the buttons
-  default to `unslop` + `informational`. A Pass request never edits: it
-  exports a request the Editor answers with a focused Guardian Round whose
-  output is suggested Alternatives.
+- **Floating selection toolbar** — selecting text in the Piece floats a
+  toolbar at the selection: a comment box (anchored by the exact quote),
+  one button per Pass in the Brief's stack (`@unslop on selection`, …;
+  with no Brief stack, `unslop` + `informational`), and a quick-action
+  dropdown (*Review line*, *Find alternatives*, *Unslop*, *Rewrite*,
+  *Shorten*, *Expand*, *Check grounding*) run via **Run on selection**.
+  A Pass/quick-action request never edits on its own: it records a request
+  the Editor answers with a focused Guardian Round returning diff
+  suggestions.
+- **Complete round** — the header button submits the review (served mode):
+  accepted suggestions apply, a snapshot is taken, and the trace records
+  the completion for the Editor to address the remaining findings and
+  validate. Statically, the button explains the fallback instead.
 - **Abstracts** — collapsed digests after the Piece: annotations (grouped
   counts/lists linking to threads), Diffs (per-version-pair changes),
   versions timeline, Trace Reactions.
@@ -94,6 +115,7 @@ Export downloads one JSON sidecar, no server involved:
 }
 ```
 
-The human hands the file back in chat; chat Reactions are equally valid and
-enter the trace the same way. Browser state never writes back to the Piece
-or Bundle directly.
+Served, every action autosaves by POST (same payload, idempotent import)
+and **Accept suggestion** applies that exact replacement immediately;
+statically, the human hands the exported file back in chat and the Editor
+imports it. Chat Reactions are equally valid either way.

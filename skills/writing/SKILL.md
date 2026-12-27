@@ -103,14 +103,20 @@ constraints, preserve-list, resolved paths, and any Pin a Brief names.
    own accepted/modified Comments (*correctly / partially / misapplied /
    worse*). Misapplied reopens the same Comment; a new issue is a new Comment.
    Completion: a verdict is recorded per accepted/modified Comment.
-6. **Render and review** — run the renderer (below), then open the page in a
-   browser and visually check it at the Piece's real comment count before
-   presenting it; a structural `--check` alone never completes this step.
-   The human reviews the HTML (or chat) and may ask for another Round,
-   redirect a Focus, or accept trade-offs conversationally. An issue that
-   keeps surviving addressed Rounds is brought to the human with options
-   (accept, Focus Alternatives, fresh Guardian, drop) — never escalated by
-   a counter.
+6. **Serve and review** — serve the page (below), then open it in a browser
+   and visually check it at the Piece's real comment count before presenting
+   it; a structural `--check` alone never completes this step. The cycle is
+   PR-like: Guardians leave inline threads, the human comments, declines,
+   pins, accepts suggestions (served suggestions apply immediately), runs
+   quick actions on selections, then presses **Complete round** — accepted
+   suggestions are applied, a snapshot is taken, and you address the
+   remaining findings and create the next version. Static `render` + JSON
+   export/hand-back remains the fallback when serving is unavailable. An
+   issue that keeps surviving addressed Rounds is brought to the human with
+   options (accept, Focus Alternatives, fresh Guardian, drop) — never
+   escalated by a counter.
+   Completion: the page was visually checked, and either a Complete-round
+   snapshot exists or the human handed back exported reactions.
 
 Guardians diagnose against the Brief and rubric in
 [`references/critic-rubric.md`](references/critic-rubric.md): every Comment
@@ -120,11 +126,14 @@ praise/complaints are invalid findings.
 ## Focus and Alternatives
 
 At any stage the human can point at a Focus (phrase, sentence, paragraph,
-heading, opening, outline ordering). Offer Alternatives — default 3,
-expandable on request — each with a one-line trade-off. Where suggestions
-interact, offer application-order variants (A-then-B vs B-then-A) as
-Alternatives. The human picks, mixes, edits, or rejects; every offered
-Alternative (chosen or not) stays in the trace.
+heading, opening, outline ordering) — in the served page, by selecting text
+and using the floating toolbar's quick actions (*Review line*, *Find
+alternatives*, *Unslop*, *Rewrite*, *Shorten*, *Expand*, *Check grounding*)
+or a Pass button. Offer Alternatives — default 3, expandable on request —
+each with a one-line trade-off, as diff suggestions (`-old/+new`). Where
+suggestions interact, offer application-order variants (A-then-B vs
+B-then-A) as Alternatives. The human picks, mixes, edits, or rejects; every
+offered Alternative (chosen or not) stays in the trace.
 
 ## Passes
 
@@ -149,14 +158,17 @@ are new trace entries. Guardian Comments are **Annotations**: exact quoted
 spans (+ file, heading, version), stale quotes orphaned visibly and relinked
 only by a traced Editor action. Read
 [`references/html-review.md`](references/html-review.md) for the record
-formats and renderer contract. The renderer writes only `review.html`;
-Comments render as inline threads where their spans belong, with one-click
+formats and renderer contract. Static `render` writes only `review.html`;
+`serve` runs the same page on loopback with feedback write-back (autosave,
+direct suggestion apply on the human's click, Complete round). Comments
+render as inline threads where their spans belong, with one-click
 accept/decline/pin actions; a text selection can carry a comment or a Pass
-request (suggestions only — a Pass never edits directly). Everything
-captured in the browser returns as an exported JSON sidecar the human hands
-back in chat, imported idempotently into the trace.
+request (a Pass returns suggestions only and never edits on its own).
+Everything captured in the browser lands in the trace idempotently —
+served by POST, statically by exported JSON sidecar hand-back.
 
 ```sh
+node <skill-dir>/scripts/render-review.mjs serve --piece <piece.md> --bundle <bundle-dir>
 node <skill-dir>/scripts/render-review.mjs render --piece <piece.md> --bundle <bundle-dir>
 node <skill-dir>/scripts/render-review.mjs import --bundle <bundle-dir> --file <reactions-export.json>
 ```

@@ -57,6 +57,12 @@ parallel on the *same* snapshot, blind to each other. Record each spawn —
 and every resume/replacement — as a trace event with the session ID where
 the harness exposes one.
 
+Page pass-requests may name a Pass or a quick action (`review-line`,
+`find-alternatives`, `rewrite`, `shorten`, `expand`, `check-grounding`):
+the Editor translates a quick action into its Focus instruction for the
+relevant Guardian and returns the output as Comments/Alternatives — a
+quick action never edits the Piece by itself.
+
 ## Validation (resume the same session)
 
 ```text

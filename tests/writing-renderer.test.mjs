@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createWorkspace } from "./harness.mjs";
+import { spawn } from "node:child_process";
+import { createWorkspace, repoRoot } from "./harness.mjs";
 
 const DUPLICATE_QUOTE = "Use the frobnicate tool carefully.";
 
@@ -106,6 +107,16 @@ function writeFixture(ws) {
       "### Evidence",
       "Same sentence, second guardian's perspective.",
       "",
+      "### A-102 for C-201",
+      "- kind: rewrite",
+      "- status: offered",
+      "- tradeoff: diff-format suggestion",
+      "",
+      "```diff",
+      `-Use the frobnicate tool carefully.`,
+      "+Frobnicate carefully, please.",
+      "```",
+      "",
       "## C-301",
       "- guardian: Message",
       "- pass: core",
@@ -195,7 +206,10 @@ test("writing renderer places collapsed inline threads with one-click actions an
   assert.match(html, /<button[^>]*data-action="decline"[^>]*>Decline<\/button>/);
   assert.match(html, /<button[^>]*data-action="pin"[^>]*>Pin<\/button>/);
   assert.match(html, /class="diff-del"/);
-  assert.match(html, /class="diff-add"[^>]*>\+Frobnicate, the small build tool/);
+  assert.match(html, /--- a\/guide-x\.md/);
+  assert.match(html, /@@ -\d+,\d+ \+\d+,\d+ @@/);
+  assert.match(html, /\+Frobnicate, the small build tool/);
+  assert.match(html, /\+Frobnicate carefully, please\./, "fenced diff candidate is parsed and rendered");
   assert.match(html, /id="thread-c-201"[\s\S]*?<button[^>]*>Accept suggestion<\/button>/, "Accept exists even without an Alternative");
   assert.match(html, /data-thread-for="A-901"/, "standalone Focus Alternative renders");
   assert.match(html, /\+Run the frobnicate command second\./);
@@ -276,4 +290,111 @@ test("writing renderer selection bridge exports pass requests and selection comm
   assert.equal(second.status, 0, second.output);
   assert.match(second.output, /0 imported, all duplicates/);
   assert.equal((ws.read("guide-x.writing/trace.md").match(/pass-request/g) ?? []).length, 1);
+});
+
+test("writing renderer offers quick actions for a selection in a floating toolbar", () => {
+  const ws = createWorkspace({ scaffold: false });
+  writeFixture(ws);
+
+  const result = render(ws);
+  assert.equal(result.status, 0, result.output);
+  const html = ws.read("guide-x.writing/review.html");
+
+  assert.match(html, /class="[^"]*selection-bar"[^>]*id="selection-bar"/);
+  assert.match(html, /<select id="quick-action"/);
+  for (const action of ["review-line", "find-alternatives", "unslop", "rewrite", "shorten", "check-grounding"]) {
+    assert.match(html, new RegExp(`<option value="${action}">`), `quick action ${action}`);
+  }
+  assert.match(html, /id="run-quick-action"/);
+  assert.match(html, /getBoundingClientRect/, "toolbar anchors at the selection");
+  assert.match(html, /quick-action/, "quick action wired to pass requests");
+});
+
+test("writing renderer serve mode imports, applies suggestions, and completes a round over HTTP", async () => {
+  const ws = createWorkspace({ scaffold: false });
+  writeFixture(ws);
+  const script = `${repoRoot}/skills/writing/scripts/render-review.mjs`;
+  const child = spawn(
+    process.execPath,
+    [
+      script,
+      "serve",
+      "--piece",
+      ws.path("guide-x.md"),
+      "--bundle",
+      ws.path("guide-x.writing"),
+      "--port",
+      "0",
+    ],
+    { cwd: ws.root },
+  );
+  let stdout = "";
+  let stderr = "";
+  child.stderr.on("data", (d) => { stderr += d; });
+  try {
+    const base = await new Promise((resolvePromise, rejectPromise) => {
+      const timer = setTimeout(() => rejectPromise(new Error(`no serve URL; stdout=${stdout} stderr=${stderr}`)), 5000);
+      child.stdout.on("data", (d) => {
+        stdout += d;
+        const match = /http:\/\/127\.0\.0\.1:(\d+)\//.exec(stdout);
+        if (match) {
+          clearTimeout(timer);
+          resolvePromise(`http://127.0.0.1:${match[1]}`);
+        }
+      });
+      child.once("exit", (code) => {
+        clearTimeout(timer);
+        rejectPromise(new Error(`serve exited early (${code}): ${stderr}`));
+      });
+    });
+
+    const page = await fetch(`${base}/`);
+    assert.equal(page.status, 200);
+    const pageText = await page.text();
+    const token = /__WRITE_TOKEN__="([^"]+)"/.exec(pageText)?.[1];
+    assert.ok(token, "served page carries a per-run token");
+    assert.match(pageText, /id="complete-round"/);
+
+    const payload = {
+      schemaVersion: 1,
+      piece: "guide-x.md",
+      reactions: [
+        { target: "C-101", decision: "accept", alternativeId: "A-101", pin: false, reason: "", comment: "", suggestion: "" },
+      ],
+      passRequests: [],
+      selectionComments: [],
+    };
+    const post = (path, body, tokenValue) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(tokenValue ? { "x-write-token": tokenValue } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+
+    assert.equal((await post("/reactions", payload, null)).status, 401);
+    const imported = await post("/reactions", payload, token);
+    assert.equal(imported.status, 200);
+    assert.deepEqual((await imported.json()).imported, 1);
+
+    const applied = await post("/apply-suggestion", { alternativeId: "A-101" }, token);
+    assert.equal(applied.status, 200, await applied.text());
+    assert.match(ws.read("guide-x.md"), /Frobnicate, the small build tool/);
+
+    const again = await post("/apply-suggestion", { alternativeId: "A-101" }, token);
+    assert.equal(again.status, 200);
+    assert.equal((await again.json()).alreadyApplied, true);
+    assert.equal(ws.read("guide-x.md").match(/Frobnicate, the small build tool/g).length, 1);
+
+    const completed = await post("/complete-round", { schemaVersion: 1, piece: "guide-x.md", reactions: [], passRequests: [], selectionComments: [] }, token);
+    assert.equal(completed.status, 200);
+    const result = await completed.json();
+    assert.match(result.snapshot, /^versions\/v\d+-complete-round\.md$/);
+    assert.ok(ws.exists(`guide-x.writing/${result.snapshot}`));
+    assert.match(ws.read("guide-x.writing/trace.md"), /## Complete round/);
+  } finally {
+    child.kill("SIGTERM");
+  }
 });
